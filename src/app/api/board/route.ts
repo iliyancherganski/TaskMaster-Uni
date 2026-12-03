@@ -17,6 +17,7 @@ export async function GET(req: NextRequest) {
       userId: parseIntOrNull(sp.get("userId")),
       tagId: parseIntOrNull(sp.get("tagId")),
       search: sp.get("search")?.trim() || null,
+      includeArchived: sp.get("includeArchived") === "true",
     });
     return NextResponse.json(data);
   } catch (err: unknown) {

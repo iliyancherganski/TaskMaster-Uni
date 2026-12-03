@@ -28,6 +28,8 @@ interface KanbanFilterBarProps {
   onAssigneeChange: (id: string) => void;
   selectedTagId: string;
   onTagChange: (id: string) => void;
+  includeArchived: boolean;
+  onIncludeArchivedChange: (val: boolean) => void;
   tags: Tag[];
   users: User[];
   totalTasks: number;
@@ -45,6 +47,8 @@ export function KanbanFilterBar({
   onAssigneeChange,
   selectedTagId,
   onTagChange,
+  includeArchived,
+  onIncludeArchivedChange,
   tags,
   users,
   totalTasks,
@@ -57,7 +61,8 @@ export function KanbanFilterBar({
   const hasActiveFilters =
     Boolean(searchQuery) ||
     selectedAssigneeId !== "all" ||
-    selectedTagId !== "all";
+    selectedTagId !== "all" ||
+    includeArchived;
 
   return (
     <div className="shrink-0 flex flex-col gap-2 py-2.5 border-b border-border bg-background/50">
@@ -152,6 +157,16 @@ export function KanbanFilterBar({
               </SelectContent>
             </Select>
           </div>
+
+          <label className="flex items-center gap-1.5 h-9 px-2.5 rounded-md border border-border bg-background text-xs font-medium text-foreground cursor-pointer select-none hover:bg-muted/40 transition-colors">
+            <input
+              type="checkbox"
+              checked={includeArchived}
+              onChange={(e) => onIncludeArchivedChange(e.target.checked)}
+              className="rounded border-border accent-amber-500 cursor-pointer"
+            />
+            <span>Архивирани</span>
+          </label>
 
           {hasActiveFilters && (
             <Button

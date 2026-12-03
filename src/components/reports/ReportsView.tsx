@@ -26,13 +26,91 @@ import {
   Play,
   ArrowUpDown,
   AlertCircle,
+  ExternalLink,
+  Calendar,
 } from "lucide-react";
+
+const COLUMN_LABELS: Record<string, string> = {
+  title: "Задача",
+  task_title: "Задача",
+  parent_title: "Родителска задача",
+  subtask_title: "Подзадача",
+  project_name: "Проект",
+  status_name: "Статус",
+  subtask_status: "Статус",
+  tag_name: "Таг",
+  full_name: "Потребител",
+  email: "Имейл",
+  role: "Роля",
+  is_active: "Статус",
+  is_archived: "Архив",
+  due_date: "Краен срок",
+  subtask_due_date: "Краен срок",
+  next_due_date: "Следващ срок",
+  created_date: "Създадена на",
+  start_date: "Начална дата",
+  uploaded_at: "Качен на",
+  days_remaining: "Срок",
+  assignees: "Отговорници",
+  assignee_count: "Участници",
+  avg_assignees_benchmark: "Средно участници",
+  subtask_count: "Подзадачи",
+  subtasks_count: "Подзадачи",
+  total_tasks: "Общо задачи",
+  completed_tasks: "Завършени",
+  active_members: "Участници",
+  resources_count: "Ресурси",
+  assigned_tasks_count: "Възложени задачи",
+  completed_tasks_count: "Завършени",
+  owner_tasks_count: "Като собственик",
+  usage_count: "Брой задачи",
+  projects_count: "Проекти",
+  completed_count: "Завършени",
+  root_tasks_count: "Родителски задачи",
+  total_budget_eur: "Общ бюджет",
+  avg_budget_eur: "Среден бюджет",
+  file_name: "Файл",
+  file_size_kb: "Размер",
+  mime_type: "MIME тип",
+  resource_name: "Ресурс",
+  resource_type: "Тип ресурс",
+};
+
+const HIDDEN_COLUMNS = new Set([
+  "task_id",
+  "project_id",
+  "user_id",
+  "tag_id",
+  "tag_color",
+  "file_id",
+  "file_url",
+  "parent_id",
+  "subtask_id",
+  "mime_type",
+]);
+
+function formatBgDate(raw: unknown): string {
+  if (!raw) return "—";
+  const str = String(raw).slice(0, 10);
+  const parts = str.split("-").map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return String(raw);
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  return d.toLocaleDateString("bg-BG", { day: "2-digit", month: "short", year: "numeric" });
+}
+
+function formatFileSize(kb: unknown): string {
+  const n = Number(kb);
+  if (!Number.isFinite(n)) return "—";
+  if (n >= 1024) return `${(n / 1024).toFixed(2)} MB`;
+  return `${n} KB`;
+}
 
 interface ReportsViewProps {
   projects: Project[];
   statuses: Status[];
   users: User[];
   tags: Tag[];
+  onOpenTaskById?: (taskId: number) => void;
 }
 
 interface ReportDef {
@@ -46,21 +124,8 @@ interface ReportDef {
 
 const REPORTS: ReportDef[] = [
   {
-    id: "multi-search",
-    shortTitle: "1. Многокритериално търсене",
-    badge: "Изискване (a)",
-    sortOptions: [
-      { value: "due_date", label: "Краен срок" },
-      { value: "title", label: "Заглавие" },
-      { value: "project_name", label: "Проект" },
-      { value: "created_at", label: "Дата на създаване" },
-    ],
-    defaultSort: "due_date",
-    defaultDir: "ASC",
-  },
-  {
     id: "range-dates",
-    shortTitle: "2. Диапазон от дати",
+    shortTitle: "1. Диапазон от дати",
     badge: "Изискване (c)",
     sortOptions: [
       { value: "due_date", label: "Краен срок" },
@@ -73,7 +138,7 @@ const REPORTS: ReportDef[] = [
   },
   {
     id: "above-average-subquery",
-    shortTitle: "3. Участници над средното",
+    shortTitle: "2. Участници над средното",
     badge: "Изискване (b) Subquery",
     sortOptions: [
       { value: "assignee_count", label: "Брой участници" },
@@ -86,7 +151,7 @@ const REPORTS: ReportDef[] = [
   },
   {
     id: "project-summary-groupby",
-    shortTitle: "4. Статистика по проекти",
+    shortTitle: "3. Статистика по проекти",
     badge: "Изискване (d) GROUP BY",
     sortOptions: [
       { value: "total_tasks", label: "Брой задачи" },
@@ -100,7 +165,7 @@ const REPORTS: ReportDef[] = [
   },
   {
     id: "user-workload-groupby",
-    shortTitle: "5. Натовареност по потребители",
+    shortTitle: "4. Натовареност по потребители",
     badge: "Изискване (d) + (a)",
     sortOptions: [
       { value: "assigned_tasks_count", label: "Брой задачи" },
@@ -113,7 +178,7 @@ const REPORTS: ReportDef[] = [
   },
   {
     id: "deadlines-and-unassigned",
-    shortTitle: "6. Срокове и неразпределени",
+    shortTitle: "5. Срокове и неразпределени",
     badge: "Изискване (b) + (c)",
     sortOptions: [
       { value: "due_date", label: "Краен срок" },
@@ -125,7 +190,7 @@ const REPORTS: ReportDef[] = [
   },
   {
     id: "tags-analytics",
-    shortTitle: "7. Аналитика по тагове",
+    shortTitle: "6. Аналитика по тагове",
     badge: "Изискване (d) GROUP BY",
     sortOptions: [
       { value: "usage_count", label: "Брой задачи" },
@@ -137,7 +202,7 @@ const REPORTS: ReportDef[] = [
   },
   {
     id: "files-resources-register",
-    shortTitle: "8. Регистър ресурси и файлове",
+    shortTitle: "7. Регистър ресурси и файлове",
     badge: "Изискване (a) + (c)",
     sortOptions: [
       { value: "file_size_kb", label: "Размер (KB)" },
@@ -150,7 +215,7 @@ const REPORTS: ReportDef[] = [
   },
   {
     id: "subtasks-hierarchy",
-    shortTitle: "9. Родител → Подзадачи",
+    shortTitle: "8. Родител → Подзадачи",
     badge: "Бонус Self-JOIN",
     sortOptions: [
       { value: "parent_title", label: "Родителска задача" },
@@ -162,7 +227,7 @@ const REPORTS: ReportDef[] = [
   },
   {
     id: "tags-budget-groupby",
-    shortTitle: "10. Бюджет по тагове",
+    shortTitle: "9. Бюджет по тагове",
     badge: "GROUP BY + SUM",
     sortOptions: [
       { value: "total_budget_eur", label: "Общ бюджет (€)" },
@@ -175,7 +240,7 @@ const REPORTS: ReportDef[] = [
   },
 ];
 
-export function ReportsView({ projects, statuses, users, tags }: ReportsViewProps) {
+export function ReportsView({ projects, statuses, users, tags, onOpenTaskById }: ReportsViewProps) {
   const [activeId, setActiveId] = useState<string>(REPORTS[0].id);
   const [sortBy, setSortBy] = useState<string>(REPORTS[0].defaultSort);
   const [sortDir, setSortDir] = useState<"ASC" | "DESC">(REPORTS[0].defaultDir);
@@ -284,7 +349,234 @@ export function ReportsView({ projects, statuses, users, tags }: ReportsViewProp
     executeReport();
   }, [activeId, sortBy, sortDir]);
 
-  const columns = result && result.rows.length > 0 ? Object.keys(result.rows[0]) : [];
+  const visibleColumns =
+    result && result.rows.length > 0
+      ? Object.keys(result.rows[0]).filter((c) => !HIDDEN_COLUMNS.has(c))
+      : [];
+
+  const renderCell = (col: string, row: Record<string, unknown>) => {
+    const val = row[col];
+
+    // Кликаеми задачи / подзадачи / родители
+    if (col === "title" || col === "task_title") {
+      const tid = Number(row.task_id);
+      if (Number.isInteger(tid) && onOpenTaskById) {
+        return (
+          <button
+            type="button"
+            onClick={() => onOpenTaskById(tid)}
+            className="inline-flex items-center gap-1.5 font-medium text-foreground hover:text-primary transition-colors text-left cursor-pointer group"
+          >
+            <span className="font-mono text-[10px] text-muted-foreground">#{tid}</span>
+            <span className="group-hover:underline truncate max-w-[260px]">{String(val)}</span>
+            <ExternalLink className="h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100 shrink-0" />
+          </button>
+        );
+      }
+      return <span className="font-medium text-foreground">{String(val ?? "—")}</span>;
+    }
+
+    if (col === "parent_title") {
+      const pid = Number(row.parent_id);
+      if (Number.isInteger(pid) && onOpenTaskById) {
+        return (
+          <button
+            type="button"
+            onClick={() => onOpenTaskById(pid)}
+            className="inline-flex items-center gap-1.5 font-medium text-foreground hover:text-primary transition-colors text-left cursor-pointer group"
+          >
+            <span className="font-mono text-[10px] text-muted-foreground">#{pid}</span>
+            <span className="group-hover:underline truncate max-w-[240px]">{String(val)}</span>
+            <ExternalLink className="h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100 shrink-0" />
+          </button>
+        );
+      }
+    }
+
+    if (col === "subtask_title") {
+      const sid = Number(row.subtask_id);
+      if (Number.isInteger(sid) && onOpenTaskById) {
+        return (
+          <button
+            type="button"
+            onClick={() => onOpenTaskById(sid)}
+            className="inline-flex items-center gap-1.5 font-medium text-foreground hover:text-primary transition-colors text-left cursor-pointer group"
+          >
+            <span className="font-mono text-[10px] text-muted-foreground">#{sid}</span>
+            <span className="group-hover:underline truncate max-w-[240px]">{String(val)}</span>
+            <ExternalLink className="h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100 shrink-0" />
+          </button>
+        );
+      }
+    }
+
+    // Цветен бадж за статус
+    if (col === "status_name" || col === "subtask_status") {
+      const name = String(val ?? "");
+      const statusObj = statuses.find((s) => s.name === name);
+      const color = statusObj?.color || "#64748b";
+      return (
+        <span
+          className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border"
+          style={{
+            backgroundColor: `${color}15`,
+            borderColor: `${color}45`,
+            color,
+          }}
+        >
+          <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: color }} />
+          {name || "—"}
+        </span>
+      );
+    }
+
+    // Цветен бадж за таг
+    if (col === "tag_name") {
+      const name = String(val ?? "");
+      const color =
+        (row.tag_color ? String(row.tag_color) : null) ||
+        tags.find((t) => t.name === name)?.color ||
+        "#3b82f6";
+      return (
+        <span
+          className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border"
+          style={{
+            backgroundColor: `${color}15`,
+            borderColor: `${color}45`,
+            color,
+          }}
+        >
+          <span className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} />
+          {name || "—"}
+        </span>
+      );
+    }
+
+    // Дати
+    if (
+      col === "due_date" ||
+      col === "subtask_due_date" ||
+      col === "next_due_date" ||
+      col === "created_date" ||
+      col === "start_date" ||
+      col === "uploaded_at"
+    ) {
+      if (!val) return <span className="text-muted-foreground/60">—</span>;
+      const isOverdue =
+        (col === "due_date" || col === "subtask_due_date") &&
+        row.days_remaining !== undefined &&
+        Number(row.days_remaining) < 0;
+      return (
+        <span
+          className={`inline-flex items-center gap-1 text-xs ${
+            isOverdue ? "text-red-600 font-semibold" : "text-foreground/90"
+          }`}
+        >
+          <Calendar className="h-3 w-3 text-muted-foreground shrink-0" />
+          {formatBgDate(val)}
+        </span>
+      );
+    }
+
+    // Оставащи дни
+    if (col === "days_remaining") {
+      const days = Number(val);
+      if (!Number.isFinite(days)) return "—";
+      if (days < 0) {
+        return (
+          <span className="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-500/15 text-red-600 border border-red-500/30">
+            Просрочена ({Math.abs(days)} д.)
+          </span>
+        );
+      }
+      if (days === 0) {
+        return (
+          <span className="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-700 border border-amber-500/30">
+            Днес
+          </span>
+        );
+      }
+      return (
+        <span className="inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-700 border border-emerald-500/20">
+          След {days} д.
+        </span>
+      );
+    }
+
+    // Бюджети (€)
+    if (col === "total_budget_eur" || col === "avg_budget_eur") {
+      const num = Number(val ?? 0);
+      return (
+        <span className="inline-flex font-mono text-[11px] font-semibold px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 border border-emerald-500/20">
+          €{num.toLocaleString("en-US", { maximumFractionDigits: 2 })}
+        </span>
+      );
+    }
+
+    // Файл + линк
+    if (col === "file_name") {
+      const url = row.file_url ? String(row.file_url) : null;
+      if (url) {
+        return (
+          <a
+            href={url}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+          >
+            <span className="truncate max-w-[220px]">{String(val)}</span>
+            <ExternalLink className="h-3 w-3 shrink-0" />
+          </a>
+        );
+      }
+      return <span className="font-medium">{String(val ?? "—")}</span>;
+    }
+
+    // Размер на файл
+    if (col === "file_size_kb") {
+      return <span className="font-mono text-[11px] text-muted-foreground">{formatFileSize(val)}</span>;
+    }
+
+    // Роля / Тип ресурс
+    if (col === "role" || col === "resource_type") {
+      return (
+        <span className="inline-flex px-2 py-0.5 rounded-md bg-muted text-[11px] font-mono text-foreground/80">
+          {String(val ?? "—")}
+        </span>
+      );
+    }
+
+    // Булеви стойности
+    if (col === "is_active") {
+      return val ? (
+        <span className="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-700">
+          Активен
+        </span>
+      ) : (
+        <span className="inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium bg-muted text-muted-foreground">
+          Неактивен
+        </span>
+      );
+    }
+
+    if (col === "is_archived") {
+      return val ? (
+        <span className="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-300">
+          Архивиран
+        </span>
+      ) : (
+        <span className="inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-700">
+          Активен
+        </span>
+      );
+    }
+
+    if (val === null || val === undefined || val === "") {
+      return <span className="text-muted-foreground/60">—</span>;
+    }
+
+    return <span>{String(val)}</span>;
+  };
 
   return (
     <div className="flex flex-col lg:flex-row gap-5 py-4 items-start">
@@ -292,7 +584,7 @@ export function ReportsView({ projects, statuses, users, tags }: ReportsViewProp
         <div className="px-2 pb-1.5">
           <h2 className="text-xs font-bold flex items-center gap-1.5">
             <BarChart3 className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
-            <span>SQL Справки и Търсения</span>
+            <span>Справки</span>
           </h2>
         </div>
 
@@ -613,11 +905,11 @@ export function ReportsView({ projects, statuses, users, tags }: ReportsViewProp
           <div className="overflow-x-auto">
             {result && result.rows.length > 0 ? (
               <table className="w-full text-xs text-left">
-                <thead className="bg-muted/60 border-b text-[11px] uppercase tracking-wider text-muted-foreground">
+                <thead className="bg-muted/60 border-b text-[11px] font-semibold text-muted-foreground">
                   <tr>
-                    {columns.map((col) => (
-                      <th key={col} className="px-3.5 py-2.5 font-semibold whitespace-nowrap">
-                        {col}
+                    {visibleColumns.map((col) => (
+                      <th key={col} className="px-4 py-3 whitespace-nowrap">
+                        {COLUMN_LABELS[col] || col}
                       </th>
                     ))}
                   </tr>
@@ -625,20 +917,11 @@ export function ReportsView({ projects, statuses, users, tags }: ReportsViewProp
                 <tbody className="divide-y divide-border/60">
                   {result.rows.map((row, idx) => (
                     <tr key={idx} className="hover:bg-muted/30 transition-colors">
-                      {columns.map((col) => {
-                        const val = row[col];
-                        return (
-                          <td key={col} className="px-3.5 py-2.5 whitespace-nowrap max-w-[260px] truncate">
-                            {val === null || val === undefined
-                              ? "—"
-                              : typeof val === "boolean"
-                              ? val
-                                ? "Да"
-                                : "Не"
-                              : String(val)}
-                          </td>
-                        );
-                      })}
+                      {visibleColumns.map((col) => (
+                        <td key={col} className="px-4 py-3 whitespace-nowrap max-w-[280px] truncate">
+                          {renderCell(col, row)}
+                        </td>
+                      ))}
                     </tr>
                   ))}
                 </tbody>

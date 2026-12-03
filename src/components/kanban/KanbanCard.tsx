@@ -104,10 +104,12 @@ export function KanbanCard({
       ref={setNodeRef}
       style={style}
       onClick={() => onEdit?.(task)}
-      className={`group relative rounded-xl border bg-card text-card-foreground border-border/80 shadow-xs transition-all duration-200 select-none overflow-hidden cursor-pointer ${
-        isDragging
-          ? "opacity-30 border-dashed border-primary"
-          : "hover:shadow-md hover:border-slate-400/80 dark:hover:border-border"
+      className={`group relative rounded-xl border text-card-foreground shadow-xs transition-all duration-200 select-none overflow-hidden cursor-pointer ${
+        task.is_archived
+          ? "bg-amber-50 border-amber-300/90 hover:border-amber-400"
+          : "bg-card border-border/80 hover:border-slate-400/80"
+      } ${
+        isDragging ? "opacity-30 border-dashed border-primary" : "hover:shadow-md"
       } ${isOverlay ? "rotate-2 shadow-2xl ring-2 ring-primary scale-105 cursor-grabbing" : ""}`}
     >
       {status && <div className="h-1 w-full" style={{ backgroundColor: status.color }} />}
@@ -116,6 +118,11 @@ export function KanbanCard({
         {/* Top Row: Tags + Drag & Menu */}
         <div className="flex items-start justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            {task.is_archived && (
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-200/80 text-amber-900 border border-amber-400/60">
+                Архив
+              </span>
+            )}
             {task.tags && task.tags.length > 0 ? (
               task.tags.map((tag) => (
                 <span

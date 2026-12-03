@@ -5,6 +5,7 @@
 // ============================================================================
 
 import { Pool, QueryResult, QueryResultRow } from "pg";
+import { formatPgError } from "./pg-errors";
 
 declare global {
   // eslint-disable-next-line no-var
@@ -45,7 +46,11 @@ export async function sqlQuery<T extends QueryResultRow = QueryResultRow>(
   params: unknown[] = []
 ): Promise<QueryResult<T>> {
   const pool = getPool();
-  return pool.query<T>(text, params);
+  try {
+    return await pool.query<T>(text, params);
+  } catch (err: unknown) {
+    throw new Error(formatPgError(err));
+  }
 }
 
 /**

@@ -1,13 +1,10 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import {
-  AssignmentRole,
   Project,
   Status,
   Tag,
-  TaskAssignment,
-  TaskTagLink,
   TaskWithDetails,
   User,
   UserRole,
@@ -25,7 +22,6 @@ import {
 import {
   Users as UsersIcon,
   Tag as TagIcon,
-  Link2,
   ArchiveRestore,
   Trash2,
   Plus,
@@ -47,11 +43,10 @@ interface AdminCrudViewProps {
 export function AdminCrudView({
   users,
   tags,
-  allTasks,
   archivedTasks,
   onRefresh,
 }: AdminCrudViewProps) {
-  const [subTab, setSubTab] = useState<"users" | "tags" | "assignments" | "task_tags" | "archived">("users");
+  const [subTab, setSubTab] = useState<"users" | "tags" | "archived">("users");
   const [error, setError] = useState<string | null>(null);
 
   // Users CRUD state
@@ -71,40 +66,13 @@ export function AdminCrudView({
   const [editTagName, setEditTagName] = useState("");
   const [editTagColor, setEditTagColor] = useState("#3b82f6");
 
-  // Junction tables state
-  const [assignments, setAssignments] = useState<TaskAssignment[]>([]);
-  const [taskTags, setTaskTags] = useState<TaskTagLink[]>([]);
-  const [jTaskId, setJTaskId] = useState(String(allTasks[0]?.id || ""));
-  const [jUserId, setJUserId] = useState(String(users[0]?.id || ""));
-  const [jRole, setJRole] = useState<AssignmentRole>("assignee");
-  const [jTagId, setJTagId] = useState(String(tags[0]?.id || ""));
-
-  const loadJunctions = async () => {
-    try {
-      const [a, tt] = await Promise.all([api.listAssignments(), api.listTaskTags()]);
-      setAssignments(a);
-      setTaskTags(tt);
-    } catch {
-      // ignore if disconnected
-    }
-  };
-
-  useEffect(() => {
-    if (subTab === "assignments" || subTab === "task_tags") {
-      loadJunctions();
-    }
-  }, [subTab]);
-
   const runAction = async (fn: () => Promise<void>) => {
     setError(null);
     try {
       await fn();
       await onRefresh();
-      if (subTab === "assignments" || subTab === "task_tags") {
-        await loadJunctions();
-      }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Грешка при SQL операцията");
+      setError(err instanceof Error ? err.message : "Грешка при изпълнение на операцията");
     }
   };
 
@@ -114,8 +82,6 @@ export function AdminCrudView({
         {[
           { id: "users", label: `Потребители (${users.length})`, icon: UsersIcon },
           { id: "tags", label: `Тагове (${tags.length})`, icon: TagIcon },
-          { id: "assignments", label: "Междинна: task_assignments", icon: Link2 },
-          { id: "task_tags", label: "Междинна: task_tags", icon: Link2 },
           { id: "archived", label: `Архивирани задачи (${archivedTasks.length})`, icon: ArchiveRestore },
         ].map((tab) => {
           const Icon = tab.icon;
@@ -141,14 +107,14 @@ export function AdminCrudView({
         </div>
       )}
 
-      {/* TAB 1: USERS CRUD */}
+      {/* TAB 1: USERS */}
       {subTab === "users" && (
         <div className="space-y-4">
           <div className="rounded-2xl border bg-card p-4 space-y-3">
-            <h3 className="text-sm font-bold">Добави потребител (таблица <code>users</code> — без <code>auth.users</code>)</h3>
+            <h3 className="text-sm font-bold">Добави потребител</h3>
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
               <Input placeholder="Име и фамилия *" value={newUserName} onChange={(e) => setNewUserName(e.target.value)} className="h-8 text-xs" />
-              <Input placeholder="Email (уникален) *" value={newUserEmail} onChange={(e) => setNewUserEmail(e.target.value)} className="h-8 text-xs" />
+              <Input placeholder="Email *" value={newUserEmail} onChange={(e) => setNewUserEmail(e.target.value)} className="h-8 text-xs" />
               <Select value={newUserRole} onValueChange={(v) => setNewUserRole(v as UserRole)}>
                 <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -294,11 +260,11 @@ export function AdminCrudView({
         </div>
       )}
 
-      {/* TAB 2: TAGS CRUD (без description) */}
+      {/* TAB 2: TAGS */}
       {subTab === "tags" && (
         <div className="space-y-4">
           <div className="rounded-2xl border bg-card p-4 space-y-3">
-            <h3 className="text-sm font-bold">Добави таг (таблица <code>tags</code>)</h3>
+            <h3 className="text-sm font-bold">Добави таг</h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <Input placeholder="Име на таг *" value={newTagName} onChange={(e) => setNewTagName(e.target.value)} className="h-8 text-xs" />
               <div className="flex items-center gap-2">
@@ -411,166 +377,7 @@ export function AdminCrudView({
         </div>
       )}
 
-      {/* TAB 3: JUNCTION task_assignments (без allocated_hours) */}
-      {subTab === "assignments" && (
-        <div className="space-y-4">
-          <div className="rounded-2xl border bg-card p-4 space-y-3">
-            <h3 className="text-sm font-bold">Добави запис в междинна таблица <code>task_assignments</code> (M:N)</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-              <Select value={jTaskId} onValueChange={setJTaskId}>
-                <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Задача" /></SelectTrigger>
-                <SelectContent>
-                  {allTasks.map((t) => (
-                    <SelectItem key={t.id} value={String(t.id)}>#{t.id} {t.title}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select value={jUserId} onValueChange={setJUserId}>
-                <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Потребител" /></SelectTrigger>
-                <SelectContent>
-                  {users.map((u) => (
-                    <SelectItem key={u.id} value={String(u.id)}>#{u.id} {u.full_name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select value={jRole} onValueChange={(v) => setJRole(v as AssignmentRole)}>
-                <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="owner">owner</SelectItem>
-                  <SelectItem value="assignee">assignee</SelectItem>
-                  <SelectItem value="reviewer">reviewer</SelectItem>
-                </SelectContent>
-              </Select>
-              <Button
-                size="sm"
-                className="h-8 text-xs gap-1"
-                onClick={() =>
-                  runAction(() =>
-                    api
-                      .addAssignment({
-                        task_id: Number(jTaskId),
-                        user_id: Number(jUserId),
-                        assignment_role: jRole,
-                      })
-                      .then(() => {})
-                  )
-                }
-              >
-                <Plus className="h-3.5 w-3.5" /> Назначи
-              </Button>
-            </div>
-          </div>
-
-          <div className="rounded-2xl border bg-card overflow-hidden">
-            <table className="w-full text-xs text-left">
-              <thead className="bg-muted/50 border-b text-[11px] uppercase text-muted-foreground">
-                <tr>
-                  <th className="px-3.5 py-2.5">Задача</th>
-                  <th className="px-3.5 py-2.5">Проект</th>
-                  <th className="px-3.5 py-2.5">Потребител</th>
-                  <th className="px-3.5 py-2.5">Роля</th>
-                  <th className="px-3.5 py-2.5 text-right">Премахни</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {assignments.map((a) => (
-                  <tr key={`${a.task_id}-${a.user_id}`}>
-                    <td className="px-3.5 py-2 font-medium">#{a.task_id} {a.task_title}</td>
-                    <td className="px-3.5 py-2 text-muted-foreground">{a.project_name}</td>
-                    <td className="px-3.5 py-2">{a.user_full_name}</td>
-                    <td className="px-3.5 py-2 font-mono">{a.assignment_role}</td>
-                    <td className="px-3.5 py-2 text-right">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-7 w-7 text-destructive"
-                        onClick={() => runAction(() => api.removeAssignment(a.task_id, a.user_id).then(() => {}))}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 4: JUNCTION task_tags */}
-      {subTab === "task_tags" && (
-        <div className="space-y-4">
-          <div className="rounded-2xl border bg-card p-4 space-y-3">
-            <h3 className="text-sm font-bold">Добави връзка в междинна таблица <code>task_tags</code> (M:N)</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <Select value={jTaskId} onValueChange={setJTaskId}>
-                <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Задача" /></SelectTrigger>
-                <SelectContent>
-                  {allTasks.map((t) => (
-                    <SelectItem key={t.id} value={String(t.id)}>#{t.id} {t.title}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select value={jTagId} onValueChange={setJTagId}>
-                <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Таг" /></SelectTrigger>
-                <SelectContent>
-                  {tags.map((tg) => (
-                    <SelectItem key={tg.id} value={String(tg.id)}>#{tg.id} {tg.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Button
-                size="sm"
-                className="h-8 text-xs gap-1"
-                onClick={() =>
-                  runAction(() => api.addTaskTag(Number(jTaskId), Number(jTagId)).then(() => {}))
-                }
-              >
-                <Plus className="h-3.5 w-3.5" /> Свържи таг
-              </Button>
-            </div>
-          </div>
-
-          <div className="rounded-2xl border bg-card overflow-hidden">
-            <table className="w-full text-xs text-left">
-              <thead className="bg-muted/50 border-b text-[11px] uppercase text-muted-foreground">
-                <tr>
-                  <th className="px-3.5 py-2.5">Задача</th>
-                  <th className="px-3.5 py-2.5">Проект</th>
-                  <th className="px-3.5 py-2.5">Таг</th>
-                  <th className="px-3.5 py-2.5 text-right">Премахни</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {taskTags.map((tt) => (
-                  <tr key={`${tt.task_id}-${tt.tag_id}`}>
-                    <td className="px-3.5 py-2 font-medium">#{tt.task_id} {tt.task_title}</td>
-                    <td className="px-3.5 py-2 text-muted-foreground">{tt.project_name}</td>
-                    <td className="px-3.5 py-2">
-                      <span className="inline-flex items-center gap-1.5 font-semibold" style={{ color: tt.tag_color }}>
-                        <span className="h-2 w-2 rounded-full" style={{ backgroundColor: tt.tag_color }} />
-                        {tt.tag_name}
-                      </span>
-                    </td>
-                    <td className="px-3.5 py-2 text-right">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-7 w-7 text-destructive"
-                        onClick={() => runAction(() => api.removeTaskTag(tt.task_id, tt.tag_id).then(() => {}))}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 5: ARCHIVED TASKS */}
+      {/* TAB 3: ARCHIVED TASKS */}
       {subTab === "archived" && (
         <div className="rounded-2xl border bg-card overflow-hidden">
           <table className="w-full text-xs text-left">

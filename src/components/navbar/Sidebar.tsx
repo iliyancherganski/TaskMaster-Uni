@@ -104,10 +104,10 @@ psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql`;
     },
     {
       id: "reports",
-      label: "SQL Справки",
+      label: "Справки",
       icon: BarChart3,
       iconColor: "text-emerald-500",
-      badge: "10",
+      badge: "9",
       badgeClass: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
     },
     {
@@ -120,7 +120,7 @@ psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql`;
     },
     {
       id: "admin",
-      label: "Управление (CRUD)",
+      label: "Управление",
       icon: Table2,
       iconColor: "text-amber-500",
     },

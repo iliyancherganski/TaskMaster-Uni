@@ -71,7 +71,7 @@ interface TaskModalProps {
   tags: Tag[];
   users: User[];
   onRefresh: () => Promise<void>;
-  onNavigateToTask: (task: TaskWithDetails) => void;
+  onNavigateToTaskById: (taskId: number) => void;
   onCreateSubtask: (parentTask: TaskWithDetails) => void;
 }
 
@@ -88,7 +88,7 @@ export function TaskModal({
   tags,
   users,
   onRefresh,
-  onNavigateToTask,
+  onNavigateToTaskById,
   onCreateSubtask,
 }: TaskModalProps) {
   const isExisting = Boolean(task?.id);
@@ -110,8 +110,13 @@ export function TaskModal({
     : null;
 
   // Изчисляване на пълния йерархичен път: Проект / Родител / ... / Текуща задача
-  const breadcrumbAncestors = React.useMemo(() => {
-    const chain: TaskWithDetails[] = [];
+  const breadcrumbAncestors = React.useMemo<{ id: number; title: string }[]>(() => {
+    // При съществуваща задача ползваме breadcrumbs директно от SQL заявката GET /api/tasks/[id]
+    if (isExisting && task?.breadcrumbs && task.breadcrumbs.length > 0) {
+      return task.breadcrumbs.slice(0, -1);
+    }
+
+    const chain: { id: number; title: string }[] = [];
     const visited = new Set<number>();
     let cursorId: number | null = isExisting
       ? task?.parent_task_id ?? null
@@ -121,11 +126,11 @@ export function TaskModal({
       visited.add(cursorId);
       const found = allTasks.find((t) => t.id === cursorId);
       if (!found) break;
-      chain.unshift(found);
+      chain.unshift({ id: found.id, title: found.title });
       cursorId = found.parent_task_id ?? null;
     }
     return chain;
-  }, [allTasks, isExisting, task?.parent_task_id, defaultParentTaskId]);
+  }, [allTasks, isExisting, task?.breadcrumbs, task?.parent_task_id, defaultParentTaskId]);
 
   const currentProjectObj = React.useMemo(() => {
     const targetPid = parentTaskObj?.project_id ?? (projectId ? Number(projectId) : task?.project_id);
@@ -350,7 +355,7 @@ export function TaskModal({
                 <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/60 shrink-0" />
                 <button
                   type="button"
-                  onClick={() => onNavigateToTask(ancestor)}
+                  onClick={() => onNavigateToTaskById(ancestor.id)}
                   className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-muted hover:text-primary transition-colors cursor-pointer max-w-[200px] truncate"
                   title={`Отвори #${ancestor.id} ${ancestor.title}`}
                 >
@@ -405,7 +410,7 @@ export function TaskModal({
                   variant="ghost"
                   size="sm"
                   className="h-6 px-2 text-[11px] gap-1 text-primary shrink-0"
-                  onClick={() => onNavigateToTask(parentTaskObj)}
+                  onClick={() => onNavigateToTaskById(parentTaskObj.id)}
                 >
                   <ArrowUpLeft className="h-3 w-3" /> Към родителя
                 </Button>
@@ -700,11 +705,11 @@ export function TaskModal({
                           key={st.id}
                           role="button"
                           tabIndex={0}
-                          onClick={() => onNavigateToTask(st)}
+                          onClick={() => onNavigateToTaskById(st.id)}
                           onKeyDown={(e) => {
                             if (e.key === "Enter" || e.key === " ") {
                               e.preventDefault();
-                              onNavigateToTask(st);
+                              onNavigateToTaskById(st.id);
                             }
                           }}
                           className="group relative rounded-xl border border-border/80 bg-card text-card-foreground shadow-xs hover:shadow-md hover:border-primary/50 transition-all overflow-hidden cursor-pointer flex flex-col"

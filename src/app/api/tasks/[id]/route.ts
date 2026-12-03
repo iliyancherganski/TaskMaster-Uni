@@ -1,11 +1,36 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   archiveOrDeleteTask,
+  getTaskById,
   restoreArchivedTask,
   saveTaskWithRelations,
   updateTaskStatusPosition,
 } from "@/lib/db/queries";
 import { AssignmentRole } from "@/types/database.types";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(
+  _req: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  try {
+    const id = Number(params.id);
+    if (!Number.isInteger(id)) {
+      return NextResponse.json({ error: "Невалидно ID на задача" }, { status: 400 });
+    }
+    const task = await getTaskById(id);
+    if (!task) {
+      return NextResponse.json({ error: `Задача с ID=${id} не е намерена.` }, { status: 404 });
+    }
+    return NextResponse.json(task);
+  } catch (err: unknown) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Грешка при зареждане на задачата" },
+      { status: 500 }
+    );
+  }
+}
 
 export async function PATCH(
   req: NextRequest,

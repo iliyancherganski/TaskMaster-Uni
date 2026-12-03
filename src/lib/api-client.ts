@@ -13,6 +13,7 @@ import {
   Tag,
   TaskAssignment,
   TaskTagLink,
+  TaskWithDetails,
   User,
   UserRole,
 } from "@/types/database.types";
@@ -40,12 +41,14 @@ export const api = {
     userId?: string;
     tagId?: string;
     search?: string;
+    includeArchived?: boolean;
   }) => {
     const qs = new URLSearchParams();
     if (filters?.projectId && filters.projectId !== "all") qs.set("projectId", filters.projectId);
     if (filters?.userId && filters.userId !== "all") qs.set("userId", filters.userId);
     if (filters?.tagId && filters.tagId !== "all") qs.set("tagId", filters.tagId);
     if (filters?.search?.trim()) qs.set("search", filters.search.trim());
+    if (filters?.includeArchived) qs.set("includeArchived", "true");
     const queryStr = qs.toString();
     return apiFetch<BoardPayload>(queryStr ? `/api/board?${queryStr}` : "/api/board");
   },
@@ -84,7 +87,9 @@ export const api = {
     apiFetch<Tag>(`/api/tags/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteTag: (id: number) => apiFetch<{ deleted: boolean }>(`/api/tags/${id}`, { method: "DELETE" }),
 
-  // Tasks CRUD (backed by sp_upsert_task & sp_archive_or_delete_task)
+  // Tasks CRUD (GET /api/tasks/[id], sp_upsert_task & sp_archive_or_delete_task)
+  getTask: (id: number) => apiFetch<TaskWithDetails>(`/api/tasks/${id}`),
+
   createTask: (body: {
     title: string;
     description?: string | null;

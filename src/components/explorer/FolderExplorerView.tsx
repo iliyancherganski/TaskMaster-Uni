@@ -49,9 +49,11 @@ function TreeNode({
   return (
     <div className="select-none">
       <div
-        className={`group flex items-center justify-between py-2.5 px-3 rounded-xl transition-all bg-card hover:bg-muted/60 border border-border/80 ${
-          depth > 0 ? "ml-6" : ""
-        }`}
+        className={`group flex items-center justify-between py-2.5 px-3 rounded-xl transition-all border ${
+          task.is_archived
+            ? "bg-amber-50 hover:bg-amber-100/70 border-amber-300/90"
+            : "bg-card hover:bg-muted/60 border-border/80"
+        } ${depth > 0 ? "ml-6" : ""}`}
         style={{ paddingLeft: `${depth * 1.25 + 0.75}rem` }}
       >
         <div className="flex items-center gap-2.5 min-w-0 flex-1">

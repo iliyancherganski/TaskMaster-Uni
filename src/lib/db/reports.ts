@@ -28,70 +28,7 @@ export async function runSqlReport(
 
   switch (reportId) {
     // ========================================================================
-    // СПРАВКА 1: Многокритериално търсене на задачи
-    // Изискване (a): търсене едновременно по един и/или няколко критерия
-    // ========================================================================
-    case "multi-search": {
-      const keyword = searchParams.get("keyword")?.trim() || null;
-      const projectId = parseIntOrNull(searchParams.get("projectId"));
-      const statusId = parseIntOrNull(searchParams.get("statusId"));
-      const userId = parseIntOrNull(searchParams.get("userId"));
-      const tagId = parseIntOrNull(searchParams.get("tagId"));
-      const includeArchived = searchParams.get("includeArchived") === "true";
-
-      const sortColumns: Record<string, string> = {
-        due_date: `t.due_date ${dir} NULLS LAST`,
-        title: `t.title ${dir}`,
-        project_name: `p.name ${dir}`,
-        created_at: `t.created_at ${dir}`,
-      };
-      const orderBy = sortColumns[sortBy] || `t.due_date ASC NULLS LAST, t.id ASC`;
-
-      const sql = `
-SELECT
-  t.id AS task_id,
-  t.title AS title,
-  p.name AS project_name,
-  s.name AS status_name,
-  t.due_date::TEXT AS due_date,
-  t.is_archived AS is_archived,
-  COALESCE(STRING_AGG(DISTINCT u.full_name, ', '), 'Неразпределена') AS assignees,
-  COALESCE(STRING_AGG(DISTINCT tg.name, ', '), '—') AS tags
-FROM tasks t
-INNER JOIN projects p          ON p.id = t.project_id
-INNER JOIN statuses s          ON s.id = t.status_id
-LEFT  JOIN task_assignments ta ON ta.task_id = t.id
-LEFT  JOIN users u             ON u.id = ta.user_id
-LEFT  JOIN task_tags tt        ON tt.task_id = t.id
-LEFT  JOIN tags tg             ON tg.id = tt.tag_id
-WHERE ($6::BOOLEAN = TRUE OR t.is_archived = FALSE)
-  AND ($1::TEXT IS NULL OR t.title ILIKE '%' || $1 || '%' OR COALESCE(t.description, '') ILIKE '%' || $1 || '%')
-  AND ($2::INTEGER IS NULL OR t.project_id = $2)
-  AND ($3::INTEGER IS NULL OR t.status_id = $3)
-  AND ($4::INTEGER IS NULL OR EXISTS (
-        SELECT 1 FROM task_assignments ta_f WHERE ta_f.task_id = t.id AND ta_f.user_id = $4
-      ))
-  AND ($5::INTEGER IS NULL OR EXISTS (
-        SELECT 1 FROM task_tags tt_f WHERE tt_f.task_id = t.id AND tt_f.tag_id = $5
-      ))
-GROUP BY t.id, t.title, p.name, s.name, t.due_date, t.is_archived, t.created_at
-ORDER BY ${orderBy}`.trim();
-
-      const params = [keyword, projectId, statusId, userId, tagId, includeArchived];
-      const res = await sqlQuery(sql, params);
-      return {
-        reportId,
-        title: "1. Многокритериално търсене на задачи",
-        requirement: "Изискване (a): Търсене едновременно по 1 или няколко критерия (JOIN на 6 таблици, без SELECT *)",
-        sql,
-        params,
-        rowCount: res.rowCount ?? res.rows.length,
-        rows: res.rows,
-      };
-    }
-
-    // ========================================================================
-    // СПРАВКА 2: Задачи в диапазон от крайни срокове и дата на създаване
+    // СПРАВКА 1: Задачи в диапазон от крайни срокове и дата на създаване
     // Изискване (c): търсене в диапазон от данни (дати)
     // ========================================================================
     case "range-dates": {
@@ -132,7 +69,7 @@ ORDER BY ${orderBy}`.trim();
       const res = await sqlQuery(sql, params);
       return {
         reportId,
-        title: "2. Задачи в диапазон от крайни срокове",
+        title: "1. Задачи в диапазон от крайни срокове",
         requirement: "Изискване (c): Търсене в диапазон от данни (интервали по краен срок и дата на създаване)",
         sql,
         params,
@@ -207,7 +144,7 @@ ORDER BY ${orderBy}`.trim();
       const res = await sqlQuery(sql, params);
       return {
         reportId,
-        title: "3. Задачи с брой участници над средното (Вложена заявка)",
+        title: "2. Задачи с брой участници над средното (Вложена заявка)",
         requirement: "Изискване (b): Вложена заявка (Subquery) за сравнение с AVG и корелирана в SELECT за подзадачи",
         sql,
         params,
@@ -258,7 +195,7 @@ ORDER BY ${orderBy}`.trim();
       const res = await sqlQuery(sql, params);
       return {
         reportId,
-        title: "4. Статистика по проекти (GROUP BY)",
+        title: "3. Статистика по проекти (GROUP BY)",
         requirement: "Изискване (d): GROUP BY с агрегатни функции COUNT и HAVING филтър",
         sql,
         params,
@@ -312,7 +249,7 @@ ORDER BY ${orderBy}`.trim();
       const res = await sqlQuery(sql, params);
       return {
         reportId,
-        title: "5. Натовареност на потребителите (GROUP BY)",
+        title: "4. Натовареност на потребителите (GROUP BY)",
         requirement: "Изисквания (d) и (a): GROUP BY върху users, task_assignments, tasks, statuses с HAVING",
         sql,
         params,
@@ -366,7 +303,7 @@ ORDER BY ${orderBy}`.trim();
       const res = await sqlQuery(sql, params);
       return {
         reportId,
-        title: "6. Просрочени, предстоящи и неразпределени задачи",
+        title: "5. Просрочени, предстоящи и неразпределени задачи",
         requirement: "Изисквания (b) и (c): Времеви прозорец от дати + вложена заявка NOT EXISTS",
         sql,
         params,
@@ -412,7 +349,7 @@ ORDER BY ${orderBy}`.trim();
       const res = await sqlQuery(sql, params);
       return {
         reportId,
-        title: "7. Разпределение и използваемост на таговете (GROUP BY)",
+        title: "6. Разпределение и използваемост на таговете (GROUP BY)",
         requirement: "Изисквания (d) и (a): GROUP BY върху tags, task_tags, tasks, statuses с COUNT",
         sql,
         params,
@@ -452,6 +389,7 @@ SELECT
   f.mime_type AS mime_type,
   r.name AS resource_name,
   r.resource_type AS resource_type,
+  t.id AS task_id,
   t.title AS task_title,
   p.name AS project_name,
   f.uploaded_at::TEXT AS uploaded_at
@@ -470,7 +408,7 @@ ORDER BY ${orderBy}`.trim();
       const res = await sqlQuery(sql, params);
       return {
         reportId,
-        title: "8. Регистър на прикачените ресурси и файлове",
+        title: "7. Регистър на прикачените ресурси и файлове",
         requirement: "Изисквания (a) и (c): JOIN на 4 таблици (files, resources, tasks, projects) + диапазон по размер (KB)",
         sql,
         params,
@@ -516,7 +454,7 @@ ORDER BY ${orderBy}`.trim();
       const res = await sqlQuery(sql, params);
       return {
         reportId,
-        title: "9. Йерархия „Родителска задача → Подзадачи“ (Self-JOIN)",
+        title: "8. Йерархия „Родителска задача → Подзадачи“ (Self-JOIN)",
         requirement: "Бонус справка: Рекурсивна връзка чрез Self-JOIN върху tasks + projects + statuses",
         sql,
         params,
@@ -569,7 +507,7 @@ ORDER BY ${orderBy}`.trim();
       const res = await sqlQuery(sql, params);
       return {
         reportId,
-        title: "10. Общ бюджет на задачите по тагове (родителски задачи)",
+        title: "9. Общ бюджет на задачите по тагове (родителски задачи)",
         requirement: "Изисквания (d) и (a): GROUP BY по тагове с SUM/AVG върху budget_eur само за родителски задачи",
         sql,
         params,

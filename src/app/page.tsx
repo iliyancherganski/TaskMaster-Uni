@@ -46,6 +46,7 @@ export default function TaskMasterUniPage() {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedAssigneeId, setSelectedAssigneeId] = useState("all");
   const [selectedTagId, setSelectedTagId] = useState("all");
+  const [includeArchived, setIncludeArchived] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchQuery), 250);
@@ -71,6 +72,7 @@ export default function TaskMasterUniPage() {
         userId: selectedAssigneeId,
         tagId: selectedTagId,
         search: debouncedSearch,
+        includeArchived,
       });
       setConnected(data.connected);
       setDbName(data.dbName);
@@ -89,7 +91,7 @@ export default function TaskMasterUniPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [selectedProjectId, selectedAssigneeId, selectedTagId, debouncedSearch]);
+  }, [selectedProjectId, selectedAssigneeId, selectedTagId, debouncedSearch, includeArchived]);
 
   useEffect(() => {
     loadData();
@@ -123,11 +125,20 @@ export default function TaskMasterUniPage() {
     setIsTaskModalOpen(true);
   };
 
+  const handleOpenTaskById = async (taskId: number) => {
+    try {
+      const freshTask = await api.getTask(taskId);
+      setEditingTask(freshTask);
+      setDefaultStatusId(freshTask.status_id);
+      setDefaultParentTaskId(freshTask.parent_task_id);
+      setIsTaskModalOpen(true);
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : "Грешка при зареждане на задачата");
+    }
+  };
+
   const handleOpenEditTask = (task: TaskWithDetails) => {
-    setEditingTask(task);
-    setDefaultStatusId(task.status_id);
-    setDefaultParentTaskId(task.parent_task_id);
-    setIsTaskModalOpen(true);
+    void handleOpenTaskById(task.id);
   };
 
   const handleArchiveTask = async (taskId: number) => {
@@ -299,6 +310,8 @@ psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql`}
                   onAssigneeChange={setSelectedAssigneeId}
                   selectedTagId={selectedTagId}
                   onTagChange={setSelectedTagId}
+                  includeArchived={includeArchived}
+                  onIncludeArchivedChange={setIncludeArchived}
                   tags={tags}
                   users={users}
                   totalTasks={tasks.length}
@@ -308,6 +321,7 @@ psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql`}
                     setDebouncedSearch("");
                     setSelectedAssigneeId("all");
                     setSelectedTagId("all");
+                    setIncludeArchived(false);
                   }}
                   onNewTask={() => handleOpenCreateTask()}
                   viewMode={viewMode}
@@ -355,6 +369,7 @@ psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql`}
                 statuses={statuses}
                 users={users}
                 tags={tags}
+                onOpenTaskById={(taskId) => void handleOpenTaskById(taskId)}
               />
             )}
 
@@ -398,7 +413,7 @@ psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql`}
         tags={tags}
         users={users}
         onRefresh={loadData}
-        onNavigateToTask={(t) => setEditingTask(t)}
+        onNavigateToTaskById={(taskId) => void handleOpenTaskById(taskId)}
         onCreateSubtask={handleCreateSubtask}
       />
 
