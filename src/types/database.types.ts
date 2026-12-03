@@ -3,7 +3,6 @@
 // ============================================================================
 
 export type UserRole = "admin" | "manager" | "developer" | "designer" | "qa";
-export type TaskPriority = "low" | "medium" | "high" | "critical";
 export type AssignmentRole = "owner" | "assignee" | "reviewer";
 export type ResourceType = "document" | "image" | "link" | "archive" | "other";
 
@@ -11,7 +10,6 @@ export interface Project {
   id: number;
   name: string;
   description: string | null;
-  budget: number;
   start_date: string;
   is_archived: boolean;
   created_at: string;
@@ -42,7 +40,6 @@ export interface Tag {
   id: number;
   name: string;
   color: string;
-  description: string | null;
   created_at: string;
 }
 
@@ -53,8 +50,7 @@ export interface Task {
   project_id: number;
   status_id: number;
   parent_task_id: number | null;
-  priority: TaskPriority;
-  estimated_hours: number;
+  budget_eur: number;
   due_date: string | null;
   position: number;
   is_archived: boolean;
@@ -66,7 +62,6 @@ export interface TaskAssignment {
   task_id: number;
   user_id: number;
   assignment_role: AssignmentRole;
-  allocated_hours: number;
   assigned_at: string;
   // Joined fields for display
   user_full_name?: string;

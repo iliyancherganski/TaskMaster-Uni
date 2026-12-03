@@ -91,7 +91,7 @@ export function ColumnModal({ isOpen, onClose, status, onSave }: ColumnModalProp
               <span>{isEditing ? `Редакция на статус: ${status?.name}` : "Нова статус колона"}</span>
             </DialogTitle>
             <DialogDescription>
-              Таблица <code>statuses</code> в PostgreSQL (с CHECK ограничение за HEX цвят).
+              Настройте името, цвета и описанието на колоната.
             </DialogDescription>
           </DialogHeader>
 

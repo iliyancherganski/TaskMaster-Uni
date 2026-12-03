@@ -27,7 +27,6 @@ export async function POST(req: NextRequest) {
       task_id: Number(body.task_id),
       user_id: Number(body.user_id),
       assignment_role: (body.assignment_role || "assignee") as AssignmentRole,
-      allocated_hours: Number(body.allocated_hours ?? 2),
     });
     return NextResponse.json(created, { status: 201 });
   } catch (err: unknown) {

@@ -12,7 +12,6 @@ import {
   Status,
   Tag,
   TaskAssignment,
-  TaskPriority,
   TaskTagLink,
   User,
   UserRole,
@@ -35,15 +34,28 @@ async function apiFetch<T>(url: string, options?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  // Board
-  getBoard: () => apiFetch<BoardPayload>("/api/board"),
+  // Board (SQL филтрация на задачите в PostgreSQL)
+  getBoard: (filters?: {
+    projectId?: string;
+    userId?: string;
+    tagId?: string;
+    search?: string;
+  }) => {
+    const qs = new URLSearchParams();
+    if (filters?.projectId && filters.projectId !== "all") qs.set("projectId", filters.projectId);
+    if (filters?.userId && filters.userId !== "all") qs.set("userId", filters.userId);
+    if (filters?.tagId && filters.tagId !== "all") qs.set("tagId", filters.tagId);
+    if (filters?.search?.trim()) qs.set("search", filters.search.trim());
+    const queryStr = qs.toString();
+    return apiFetch<BoardPayload>(queryStr ? `/api/board?${queryStr}` : "/api/board");
+  },
 
   // Projects CRUD
-  createProject: (body: { name: string; description?: string; budget?: number; start_date?: string }) =>
+  createProject: (body: { name: string; description?: string; start_date?: string }) =>
     apiFetch<Project>("/api/projects", { method: "POST", body: JSON.stringify(body) }),
   updateProject: (
     id: number,
-    body: { name?: string; description?: string | null; budget?: number; start_date?: string; is_archived?: boolean }
+    body: { name?: string; description?: string | null; start_date?: string; is_archived?: boolean }
   ) => apiFetch<Project>(`/api/projects/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteProject: (id: number) => apiFetch<{ deleted: boolean }>(`/api/projects/${id}`, { method: "DELETE" }),
 
@@ -66,9 +78,9 @@ export const api = {
   deleteUser: (id: number) => apiFetch<{ deleted: boolean }>(`/api/users/${id}`, { method: "DELETE" }),
 
   // Tags CRUD
-  createTag: (body: { name: string; color: string; description?: string | null }) =>
+  createTag: (body: { name: string; color: string }) =>
     apiFetch<Tag>("/api/tags", { method: "POST", body: JSON.stringify(body) }),
-  updateTag: (id: number, body: { name?: string; color?: string; description?: string | null }) =>
+  updateTag: (id: number, body: { name?: string; color?: string }) =>
     apiFetch<Tag>(`/api/tags/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteTag: (id: number) => apiFetch<{ deleted: boolean }>(`/api/tags/${id}`, { method: "DELETE" }),
 
@@ -79,11 +91,10 @@ export const api = {
     project_id: number;
     status_id: number;
     parent_task_id?: number | null;
-    priority: TaskPriority;
-    estimated_hours: number;
+    budget_eur?: number;
     due_date?: string | null;
     tag_ids?: number[];
-    assignments?: { user_id: number; assignment_role: AssignmentRole; allocated_hours: number }[];
+    assignments?: { user_id: number; assignment_role: AssignmentRole }[];
   }) => apiFetch<{ task_id: number; action_result: string }>("/api/tasks", { method: "POST", body: JSON.stringify(body) }),
 
   updateTask: (
@@ -94,11 +105,10 @@ export const api = {
       project_id: number;
       status_id: number;
       parent_task_id?: number | null;
-      priority: TaskPriority;
-      estimated_hours: number;
+      budget_eur?: number;
       due_date?: string | null;
       tag_ids?: number[];
-      assignments?: { user_id: number; assignment_role: AssignmentRole; allocated_hours: number }[];
+      assignments?: { user_id: number; assignment_role: AssignmentRole }[];
     }
   ) => apiFetch<{ task_id: number; action_result: string }>(`/api/tasks/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
 
@@ -122,7 +132,7 @@ export const api = {
 
   // Junction: TaskAssignments
   listAssignments: () => apiFetch<TaskAssignment[]>("/api/assignments"),
-  addAssignment: (body: { task_id: number; user_id: number; assignment_role: AssignmentRole; allocated_hours: number }) =>
+  addAssignment: (body: { task_id: number; user_id: number; assignment_role: AssignmentRole }) =>
     apiFetch<TaskAssignment>("/api/assignments", { method: "POST", body: JSON.stringify(body) }),
   removeAssignment: (taskId: number, userId: number) =>
     apiFetch<{ deleted: boolean }>(`/api/assignments?taskId=${taskId}&userId=${userId}`, { method: "DELETE" }),

@@ -22,7 +22,6 @@ interface ProjectModalProps {
   onSave: (data: {
     name: string;
     description?: string;
-    budget: number;
     start_date: string;
   }) => Promise<void>;
 }
@@ -35,7 +34,6 @@ export function ProjectModal({
 }: ProjectModalProps) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [budget, setBudget] = useState("5000");
   const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,12 +42,12 @@ export function ProjectModal({
     if (project) {
       setName(project.name);
       setDescription(project.description || "");
-      setBudget(String(project.budget ?? 0));
-      setStartDate(project.start_date ? project.start_date.slice(0, 10) : new Date().toISOString().slice(0, 10));
+      setStartDate(
+        project.start_date ? project.start_date.slice(0, 10) : new Date().toISOString().slice(0, 10)
+      );
     } else {
       setName("");
       setDescription("");
-      setBudget("5000");
       setStartDate(new Date().toISOString().slice(0, 10));
     }
     setError(null);
@@ -68,7 +66,6 @@ export function ProjectModal({
       await onSave({
         name: name.trim(),
         description: description.trim() || undefined,
-        budget: Math.max(0, Number(budget) || 0),
         start_date: startDate,
       });
       onClose();
@@ -115,33 +112,17 @@ export function ProjectModal({
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="project-budget" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Бюджет (лв.)
-                </Label>
-                <Input
-                  id="project-budget"
-                  type="number"
-                  min={0}
-                  step="100"
-                  value={budget}
-                  onChange={(e) => setBudget(e.target.value)}
-                  className="text-xs"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="project-start" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Начална дата
-                </Label>
-                <Input
-                  id="project-start"
-                  type="date"
-                  value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  className="text-xs"
-                />
-              </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="project-start" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Начална дата
+              </Label>
+              <Input
+                id="project-start"
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="text-xs"
+              />
             </div>
 
             <div className="space-y-1.5">

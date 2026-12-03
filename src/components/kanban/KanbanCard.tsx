@@ -13,10 +13,10 @@ import {
   GripVertical,
   ExternalLink,
   FolderKanban,
-  Clock,
   Archive,
+  GitBranchPlus,
 } from "lucide-react";
-import { TaskWithDetails, Status, TaskPriority } from "@/types/database.types";
+import { TaskWithDetails, Status } from "@/types/database.types";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,26 +27,14 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { getInitials } from "@/lib/utils";
-import { formatDeadlineDate, getDeadlineTimeRemaining } from "@/lib/date-utils";
 
-const PRIORITY_STYLES: Record<TaskPriority, { label: string; className: string }> = {
-  critical: {
-    label: "Критичен",
-    className: "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30",
-  },
-  high: {
-    label: "Висок",
-    className: "bg-orange-500/15 text-orange-600 dark:text-orange-400 border-orange-500/30",
-  },
-  medium: {
-    label: "Среден",
-    className: "bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/30",
-  },
-  low: {
-    label: "Нисък",
-    className: "bg-slate-500/15 text-slate-600 dark:text-slate-400 border-slate-500/30",
-  },
-};
+function formatMonthDay(dateStr?: string | null): string | null {
+  if (!dateStr) return null;
+  const parts = dateStr.slice(0, 10).split("-").map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
 
 interface KanbanCardProps {
   task: TaskWithDetails;
@@ -54,6 +42,7 @@ interface KanbanCardProps {
   allStatuses?: Status[];
   isOverlay?: boolean;
   onEdit?: (task: TaskWithDetails) => void;
+  onAddSubtask?: (parentTask: TaskWithDetails) => void;
   onArchive?: (taskId: number) => void;
   onDelete?: (taskId: number) => void;
   onOpenSubtask?: (subtask: TaskWithDetails) => void;
@@ -65,6 +54,7 @@ export function KanbanCard({
   allStatuses,
   isOverlay = false,
   onEdit,
+  onAddSubtask,
   onArchive,
   onDelete,
   onOpenSubtask,
@@ -107,12 +97,7 @@ export function KanbanCard({
     return due.getTime() < Date.now();
   }, [task.due_date, status?.is_done]);
 
-  const deadlineRemaining = React.useMemo(
-    () => getDeadlineTimeRemaining(task.due_date),
-    [task.due_date]
-  );
-
-  const priorityMeta = PRIORITY_STYLES[task.priority] || PRIORITY_STYLES.medium;
+  const shortDueDate = React.useMemo(() => formatMonthDay(task.due_date), [task.due_date]);
 
   return (
     <div
@@ -128,28 +113,29 @@ export function KanbanCard({
       {status && <div className="h-1 w-full" style={{ backgroundColor: status.color }} />}
 
       <div className="p-3.5 space-y-2.5">
-        {/* Top Row: Priority + Tags + Drag & Menu */}
+        {/* Top Row: Tags + Drag & Menu */}
         <div className="flex items-start justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-            <span
-              className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border ${priorityMeta.className}`}
-            >
-              {priorityMeta.label}
-            </span>
-            {task.tags?.map((tag) => (
-              <span
-                key={tag.id}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border"
-                style={{
-                  backgroundColor: `${tag.color}15`,
-                  borderColor: `${tag.color}40`,
-                  color: tag.color,
-                }}
-              >
-                <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: tag.color }} />
-                {tag.name}
+            {task.tags && task.tags.length > 0 ? (
+              task.tags.map((tag) => (
+                <span
+                  key={tag.id}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border"
+                  style={{
+                    backgroundColor: `${tag.color}15`,
+                    borderColor: `${tag.color}40`,
+                    color: tag.color,
+                  }}
+                >
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: tag.color }} />
+                  {tag.name}
+                </span>
+              ))
+            ) : (
+              <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">
+                Задача
               </span>
-            ))}
+            )}
           </div>
 
           <div
@@ -182,12 +168,20 @@ export function KanbanCard({
                 <DropdownMenuItem onClick={() => onEdit?.(task)} className="cursor-pointer gap-2">
                   <Pencil className="h-3.5 w-3.5" /> Редакция
                 </DropdownMenuItem>
+                {onAddSubtask && (
+                  <DropdownMenuItem
+                    onClick={() => onAddSubtask(task)}
+                    className="cursor-pointer gap-2 text-primary"
+                  >
+                    <GitBranchPlus className="h-3.5 w-3.5" /> Нова подзадача
+                  </DropdownMenuItem>
+                )}
                 {onArchive && (
                   <DropdownMenuItem
                     onClick={() => onArchive(task.id)}
                     className="cursor-pointer gap-2 text-amber-600 dark:text-amber-400"
                   >
-                    <Archive className="h-3.5 w-3.5" /> Архивирай (Soft Delete)
+                    <Archive className="h-3.5 w-3.5" /> Архивирай
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuSeparator />
@@ -204,31 +198,45 @@ export function KanbanCard({
           </div>
         </div>
 
-        {/* Title & Description */}
-        <div className="space-y-1">
+        {/* Title */}
+        <div>
           <h4 className="text-sm font-semibold leading-snug text-foreground hover:text-primary transition-colors line-clamp-2">
             <span className="text-[11px] font-mono text-muted-foreground mr-1">#{task.id}</span>
             {task.title}
           </h4>
-          {task.description && (
-            <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed">
-              {task.description}
-            </p>
-          )}
         </div>
 
-        {/* Project & Estimated Hours */}
+        {/* Project, Counters & Budget (€) */}
         <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-          {task.project && (
+          {task.project ? (
             <div className="flex items-center gap-1 min-w-0 font-medium">
               <FolderKanban className="h-3 w-3 text-primary/80 shrink-0" />
               <span className="truncate">{task.project.name}</span>
             </div>
+          ) : (
+            <div />
           )}
-          <span className="inline-flex items-center gap-1 font-mono text-[10px] px-1.5 py-0.5 rounded bg-muted/70 shrink-0">
-            <Clock className="h-3 w-3" />
-            {task.estimated_hours} ч.
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            {totalSubtasks > 0 && (
+              <span
+                className={`inline-flex items-center gap-1 text-[10px] font-medium ${
+                  completedSubtasks === totalSubtasks ? "text-emerald-500 font-semibold" : ""
+                }`}
+              >
+                <CheckSquare className="h-3 w-3 shrink-0" />
+                {completedSubtasks}/{totalSubtasks}
+              </span>
+            )}
+            {totalAttachments > 0 && (
+              <span className="inline-flex items-center gap-0.5 text-[10px] font-medium">
+                <Paperclip className="h-3 w-3" />
+                {totalAttachments}
+              </span>
+            )}
+            <span className="inline-flex items-center font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+              €{Number(task.budget_eur ?? 0).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
+            </span>
+          </div>
         </div>
 
         {/* Subtasks Preview */}
@@ -276,47 +284,22 @@ export function KanbanCard({
           </div>
         )}
 
-        {/* Deadline Row */}
-        {task.due_date && (
-          <div className="flex items-center justify-end pt-1.5 border-t border-border/40">
-            <span
-              className={`inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded-md text-[10px] font-medium border ${
-                isOverdue
-                  ? "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30 font-bold"
-                  : "bg-muted/60 text-muted-foreground border-border/50"
-              }`}
-            >
-              <Calendar className="h-3 w-3" />
-              <span>{formatDeadlineDate(task.due_date)}</span>
-              {deadlineRemaining && !status?.is_done && (
-                <span className={`text-[9px] px-1 rounded border font-semibold ${deadlineRemaining.badgeStyle}`}>
-                  {deadlineRemaining.shortLabel}
-                </span>
-              )}
-            </span>
-          </div>
-        )}
-
-        {/* Footer: Counts + Assignees */}
-        <div className="flex items-center justify-between pt-1.5 border-t border-border/40 text-xs text-muted-foreground">
-          <div className="flex items-center gap-3">
-            {totalSubtasks > 0 && (
+        {/* Footer Row: Left = Due Date (Month & Day), Right = User Icons */}
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/40 text-xs text-muted-foreground">
+          <div>
+            {shortDueDate ? (
               <span
-                className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${
-                  completedSubtasks === totalSubtasks ? "text-emerald-500 font-semibold" : ""
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium border ${
+                  isOverdue
+                    ? "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30 font-bold"
+                    : "bg-muted/60 text-muted-foreground border-border/50"
                 }`}
               >
-                <CheckSquare className="h-3.5 w-3.5 shrink-0" />
-                <span>
-                  {completedSubtasks}/{totalSubtasks}
-                </span>
+                <Calendar className="h-3 w-3" />
+                <span>{shortDueDate}</span>
               </span>
-            )}
-            {totalAttachments > 0 && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-medium">
-                <Paperclip className="h-3.5 w-3.5" />
-                <span>{totalAttachments}</span>
-              </span>
+            ) : (
+              <span className="text-[10px] text-muted-foreground/50 italic">Без срок</span>
             )}
           </div>
 
@@ -326,10 +309,10 @@ export function KanbanCard({
                 <Avatar
                   key={a.user_id}
                   className="h-6 w-6 ring-2 ring-background"
-                  title={`${a.user_full_name || `User #${a.user_id}`} (${a.assignment_role}, ${a.allocated_hours}ч.)`}
+                  title={`${a.user_full_name || `User #${a.user_id}`} (${a.assignment_role})`}
                 >
                   {a.user_avatar_url && <AvatarImage src={a.user_avatar_url} />}
-                  <AvatarFallback className="text-[9px] bg-slate-200 dark:bg-slate-700">
+                  <AvatarFallback className="text-[9px] font-semibold bg-slate-200 text-slate-700">
                     {getInitials(a.user_full_name || "U")}
                   </AvatarFallback>
                 </Avatar>

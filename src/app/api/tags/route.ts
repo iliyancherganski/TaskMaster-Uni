@@ -21,7 +21,6 @@ export async function POST(req: NextRequest) {
     const created = await createTag({
       name: String(body.name || ""),
       color: String(body.color || "#3b82f6"),
-      description: body.description ?? null,
     });
     return NextResponse.json(created, { status: 201 });
   } catch (err: unknown) {

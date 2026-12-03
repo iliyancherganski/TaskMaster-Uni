@@ -14,13 +14,13 @@
 ## 2. Релационна схема (9 нормализирани таблици в 1NF, 2NF и 3NF)
 Дефинирана в [`database/01_schema.sql`](database/01_schema.sql). Всяка таблица съдържа минимум 3 полета, ясни `PRIMARY KEY`, `FOREIGN KEY`, `NOT NULL`, `UNIQUE` и `CHECK` ограничения:
 
-1. `projects` — проекти (`id`, `name`, `description`, `budget`, `start_date`, `is_archived`, `created_at`, `updated_at`)
+1. `projects` — проекти (`id`, `name`, `description`, `start_date`, `is_archived`, `created_at`, `updated_at`)
 2. `statuses` — статуси на задачите (`id`, `name`, `description`, `color`, `position`, `is_done`, `created_at`)
 3. `users` — самостоятелна таблица за потребители (`id`, `full_name`, `email`, `role`, `avatar_url`, `is_active`, `created_at`)
-4. `tasks` — задачи и подзадачи чрез `parent_task_id` (`id`, `title`, `description`, `project_id`, `status_id`, `parent_task_id`, `priority`, `estimated_hours`, `due_date`, `position`, `is_archived`, `created_at`, `updated_at`)
-5. `tags` — тагове (`id`, `name`, `color`, `description`, `created_at`)
+4. `tasks` — задачи и подзадачи чрез `parent_task_id` (`id`, `title`, `description`, `project_id`, `status_id`, `parent_task_id`, `due_date`, `position`, `is_archived`, `created_at`, `updated_at`)
+5. `tags` — тагове (`id`, `name`, `color`, `created_at`)
 6. `task_tags` — междинна таблица M:N между `tasks` и `tags` (`task_id`, `tag_id`, `assigned_at`)
-7. `task_assignments` — междинна таблица M:N между `tasks` и `users` (`task_id`, `user_id`, `assignment_role`, `allocated_hours`, `assigned_at`)
+7. `task_assignments` — междинна таблица M:N между `tasks` и `users` (`task_id`, `user_id`, `assignment_role`, `assigned_at`)
 8. `resources` — логически прикачени ресурси към задачи (`id`, `task_id`, `name`, `resource_type`, `description`, `created_at`)
 9. `files` — конкретни файлове/URL адреси към ресурс (`id`, `resource_id`, `file_name`, `file_url`, `file_size_kb`, `mime_type`, `uploaded_at`)
 

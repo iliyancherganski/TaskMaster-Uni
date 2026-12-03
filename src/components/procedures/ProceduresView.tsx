@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Project, Status, Tag, TaskPriority, TaskWithDetails, User } from "@/types/database.types";
+import { Project, Status, Tag, TaskWithDetails, User } from "@/types/database.types";
 import { api } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,8 +42,12 @@ export function ProceduresView({
   const [p1Title, setP1Title] = useState("Нова задача чрез sp_upsert_task");
   const [p1ProjectId, setP1ProjectId] = useState(String(projects[0]?.id || 1));
   const [p1StatusId, setP1StatusId] = useState(String(statuses[0]?.id || 1));
-  const [p1Priority, setP1Priority] = useState<TaskPriority>("high");
-  const [p1Hours, setP1Hours] = useState("6");
+  const [p1Budget, setP1Budget] = useState("500");
+  const [p1DueDate, setP1DueDate] = useState("");
+
+  // Proc 1b: sp_update_task_budget
+  const [pbTaskId, setPbTaskId] = useState(String(allTasks.find((t) => t.parent_task_id)?.id || allTasks[0]?.id || ""));
+  const [pbNewBudget, setPbNewBudget] = useState("500");
 
   // Proc 2: sp_archive_or_delete_task
   const [p2TaskId, setP2TaskId] = useState(String(allTasks[0]?.id || ""));
@@ -56,19 +60,18 @@ export function ProceduresView({
   const [p4Title, setP4Title] = useState("Транзакционна задача (COMMIT тест)");
   const [p4ProjectId, setP4ProjectId] = useState(String(projects[0]?.id || 1));
   const [p4StatusId, setP4StatusId] = useState(String(statuses[1]?.id || statuses[0]?.id || 1));
-  const [p4Hours, setP4Hours] = useState("8");
   const [p4UserId, setP4UserId] = useState(String(users[0]?.id || 1));
-  const [p4AllocHours, setP4AllocHours] = useState("4");
+  const [p4AssignRole, setP4AssignRole] = useState("owner");
   const [p4TagId, setP4TagId] = useState(String(tags[0]?.id || 1));
   const [p4ResourceName, setP4ResourceName] = useState("Спецификация");
   const [p4FileUrl, setP4FileUrl] = useState("https://cdn.taskmaster.uni/tx_spec.pdf");
 
   // Proc 5a & 5b: sp_get_user_task_metrics & fn_search_tasks_by_params
   const [p5UserId, setP5UserId] = useState(String(users[0]?.id || 1));
-  const [p5Priority, setP5Priority] = useState("all");
+  const [p5AssignRole, setP5AssignRole] = useState("all");
   const [p5Keyword, setP5Keyword] = useState("");
-  const [p5MinHours, setP5MinHours] = useState("");
-  const [p5MaxHours, setP5MaxHours] = useState("");
+  const [p5DueFrom, setP5DueFrom] = useState("");
+  const [p5DueTo, setP5DueTo] = useState("");
 
   const exec = async (key: string, title: string, fn: () => Promise<unknown>, refreshAfter = false) => {
     setBusy(key);
@@ -104,7 +107,6 @@ export function ProceduresView({
         </div>
       </div>
 
-      {/* Live Execution Output Banner */}
       {output && (
         <div
           className={`rounded-2xl border p-4 space-y-2 ${
@@ -138,7 +140,7 @@ export function ProceduresView({
               <code>sp_upsert_task</code>
             </h3>
             <p className="text-[11px] text-muted-foreground">
-              Оставете Task ID празно за INSERT или въведете ID за UPDATE. Опитайте часове = -5 или заглавие „а“, за да видите SQL валидацията.
+              Оставете Task ID празно за INSERT или въведете ID за UPDATE. Опитайте заглавие „а“ или архивиран проект, за да видите SQL валидацията.
             </p>
           </div>
           <div className="grid grid-cols-2 gap-2">
@@ -147,8 +149,11 @@ export function ProceduresView({
               <Input value={p1TaskId} onChange={(e) => setP1TaskId(e.target.value)} placeholder="NULL" className="h-8 text-xs" />
             </div>
             <div>
-              <Label className="text-[11px]">Прогнозни часове</Label>
-              <Input type="number" value={p1Hours} onChange={(e) => setP1Hours(e.target.value)} className="h-8 text-xs" />
+              <Label className="text-[11px]">Бюджет (€) / Краен срок</Label>
+              <div className="grid grid-cols-2 gap-1">
+                <Input type="number" min={0} value={p1Budget} onChange={(e) => setP1Budget(e.target.value)} className="h-8 text-xs font-mono" />
+                <Input type="date" value={p1DueDate} onChange={(e) => setP1DueDate(e.target.value)} className="h-8 text-xs" />
+              </div>
             </div>
             <div className="col-span-2">
               <Label className="text-[11px]">Заглавие</Label>
@@ -168,26 +173,15 @@ export function ProceduresView({
               </Select>
             </div>
             <div>
-              <Label className="text-[11px]">Статус / Приоритет</Label>
-              <div className="flex gap-1">
-                <Select value={p1StatusId} onValueChange={setP1StatusId}>
-                  <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {statuses.map((s) => (
-                      <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Select value={p1Priority} onValueChange={(v) => setP1Priority(v as TaskPriority)}>
-                  <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="low">low</SelectItem>
-                    <SelectItem value="medium">medium</SelectItem>
-                    <SelectItem value="high">high</SelectItem>
-                    <SelectItem value="critical">critical</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+              <Label className="text-[11px]">Статус</Label>
+              <Select value={p1StatusId} onValueChange={setP1StatusId}>
+                <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {statuses.map((s) => (
+                    <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
           <Button
@@ -204,8 +198,8 @@ export function ProceduresView({
                     title: p1Title,
                     project_id: Number(p1ProjectId),
                     status_id: Number(p1StatusId),
-                    priority: p1Priority,
-                    estimated_hours: Number(p1Hours),
+                    budget_eur: Number(p1Budget),
+                    due_date: p1DueDate || null,
                   }),
                 true
               )
@@ -213,6 +207,60 @@ export function ProceduresView({
           >
             {busy === "p1" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
             Извикай CALL sp_upsert_task(...)
+          </Button>
+        </div>
+
+        {/* PROCEDURE 1b: sp_update_task_budget */}
+        <div className="lg:col-span-2 rounded-2xl border bg-card p-4 space-y-3">
+          <div>
+            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+              UPDATE Процедура за бюджет • Валидация: SUM(други подзадачи) + нов бюджет &lt; бюджет на родителя
+            </span>
+            <h3 className="text-sm font-bold mt-1">
+              <code>sp_update_task_budget</code>
+            </h3>
+            <p className="text-[11px] text-muted-foreground">
+              Обновява бюджета (€) на задача или подзадача. Ако е подзадача, проверява дали сумата на останалите подзадачи + новият бюджет е строго по-малка от бюджета на родителската задача.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="sm:col-span-2">
+              <Label className="text-[11px]">Избери задача / подзадача</Label>
+              <Select value={pbTaskId} onValueChange={setPbTaskId}>
+                <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Изберете задача..." /></SelectTrigger>
+                <SelectContent>
+                  {allTasks.map((t) => (
+                    <SelectItem key={t.id} value={String(t.id)}>
+                      #{t.id} {t.parent_task_id ? `[Подзадача на #${t.parent_task_id}] ` : ""}{t.title} (€{t.budget_eur})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="text-[11px]">Нов бюджет (€)</Label>
+              <Input type="number" min={0} step="10" value={pbNewBudget} onChange={(e) => setPbNewBudget(e.target.value)} className="h-8 text-xs font-mono" />
+            </div>
+          </div>
+          <Button
+            size="sm"
+            className="w-full text-xs gap-1.5"
+            disabled={busy === "pb" || !pbTaskId}
+            onClick={() =>
+              exec(
+                "pb",
+                "sp_update_task_budget",
+                () =>
+                  api.runProcedure("sp_update_task_budget", {
+                    task_id: Number(pbTaskId),
+                    new_budget_eur: Number(pbNewBudget),
+                  }),
+                true
+              )
+            }
+          >
+            {busy === "pb" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+            Извикай CALL sp_update_task_budget(...)
           </Button>
         </div>
 
@@ -287,7 +335,7 @@ export function ProceduresView({
               <code>fn_project_workload_report</code>
             </h3>
             <p className="text-[11px] text-muted-foreground">
-              Съхранена функция с LEFT JOIN върху 4 таблици (<code>projects, tasks, statuses, task_assignments</code>) и <code>GROUP BY</code> агрегации.
+              Съхранена функция с LEFT JOIN върху 5 таблици (<code>projects, tasks, statuses, task_assignments, resources</code>) и <code>GROUP BY</code> агрегации.
             </p>
           </div>
           <label className="flex items-center gap-2 text-xs cursor-pointer">
@@ -338,15 +386,14 @@ export function ProceduresView({
               </Select>
             </div>
             <div>
-              <Label className="text-[11px]">Приоритет</Label>
-              <Select value={p5Priority} onValueChange={setP5Priority}>
+              <Label className="text-[11px]">Роля в задачата</Label>
+              <Select value={p5AssignRole} onValueChange={setP5AssignRole}>
                 <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">Всички</SelectItem>
-                  <SelectItem value="critical">critical</SelectItem>
-                  <SelectItem value="high">high</SelectItem>
-                  <SelectItem value="medium">medium</SelectItem>
-                  <SelectItem value="low">low</SelectItem>
+                  <SelectItem value="all">Всички роли</SelectItem>
+                  <SelectItem value="owner">owner</SelectItem>
+                  <SelectItem value="assignee">assignee</SelectItem>
+                  <SelectItem value="reviewer">reviewer</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -356,12 +403,12 @@ export function ProceduresView({
             </div>
             <div className="grid grid-cols-2 gap-1">
               <div>
-                <Label className="text-[11px]">Мин. ч.</Label>
-                <Input type="number" value={p5MinHours} onChange={(e) => setP5MinHours(e.target.value)} placeholder="0" className="h-8 text-xs" />
+                <Label className="text-[11px]">Срок ОТ</Label>
+                <Input type="date" value={p5DueFrom} onChange={(e) => setP5DueFrom(e.target.value)} className="h-8 text-xs" />
               </div>
               <div>
-                <Label className="text-[11px]">Макс. ч.</Label>
-                <Input type="number" value={p5MaxHours} onChange={(e) => setP5MaxHours(e.target.value)} placeholder="50" className="h-8 text-xs" />
+                <Label className="text-[11px]">Срок ДО</Label>
+                <Input type="date" value={p5DueTo} onChange={(e) => setP5DueTo(e.target.value)} className="h-8 text-xs" />
               </div>
             </div>
           </div>
@@ -374,7 +421,7 @@ export function ProceduresView({
                 exec("p5a", "sp_get_user_task_metrics (OUT)", () =>
                   api.runProcedure("sp_get_user_task_metrics", {
                     user_id: Number(p5UserId),
-                    priority: p5Priority,
+                    assignment_role: p5AssignRole,
                   })
                 )
               }
@@ -390,9 +437,8 @@ export function ProceduresView({
                 exec("p5b", "fn_search_tasks_by_params (Result Set)", () =>
                   api.runProcedure("fn_search_tasks_by_params", {
                     keyword: p5Keyword,
-                    priority: p5Priority,
-                    min_hours: p5MinHours,
-                    max_hours: p5MaxHours,
+                    due_from: p5DueFrom || null,
+                    due_to: p5DueTo || null,
                   })
                 )
               }
@@ -402,7 +448,7 @@ export function ProceduresView({
           </div>
         </div>
 
-        {/* PROCEDURE 4 (Full width — Transaction COMMIT/ROLLBACK) */}
+        {/* PROCEDURE 4 (Transaction COMMIT / ROLLBACK) */}
         <div className="lg:col-span-2 rounded-2xl border bg-card p-4 space-y-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
@@ -413,7 +459,7 @@ export function ProceduresView({
                 <code>sp_create_task_with_relations</code>
               </h3>
               <p className="text-[11px] text-muted-foreground">
-                Атомарно записва в <code>tasks → task_assignments → task_tags → resources → files</code>. При неактивен потребител, превишени разпределени часове (&gt; 2x прогнозните) или невалиден URL изпълнява явен <code>ROLLBACK</code> и отменя вече вмъкнатата задача!
+                Атомарно записва в <code>tasks → task_assignments → task_tags → resources → files</code>. При неактивен потребител, невалидна роля или невалиден URL изпълнява явен <code>ROLLBACK</code> и отменя вече вмъкнатата задача!
               </p>
             </div>
             <Button
@@ -422,9 +468,10 @@ export function ProceduresView({
               size="sm"
               className="h-7 text-[11px] border-amber-500/50 text-amber-600 dark:text-amber-400"
               onClick={() => {
-                setP4Title("Тест за ROLLBACK (превишени часове)");
-                setP4Hours("4");
-                setP4AllocHours("99");
+                const inactive = users.find((u) => !u.is_active);
+                setP4Title("Тест за ROLLBACK (невалиден URL / неактивен потребител)");
+                if (inactive) setP4UserId(String(inactive.id));
+                setP4FileUrl("invalid-url-without-http");
               }}
             >
               Попълни тест за ROLLBACK
@@ -460,7 +507,7 @@ export function ProceduresView({
             </div>
 
             <div>
-              <Label className="text-[11px]">Потребител (изберете неактивен за ROLLBACK)</Label>
+              <Label className="text-[11px]">Потребител (неактивен = ROLLBACK)</Label>
               <Select value={p4UserId} onValueChange={setP4UserId}>
                 <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -473,11 +520,15 @@ export function ProceduresView({
               </Select>
             </div>
             <div>
-              <Label className="text-[11px]">Прогнозни ч. / Разпределени ч.</Label>
-              <div className="grid grid-cols-2 gap-1">
-                <Input type="number" value={p4Hours} onChange={(e) => setP4Hours(e.target.value)} className="h-8 text-xs" />
-                <Input type="number" value={p4AllocHours} onChange={(e) => setP4AllocHours(e.target.value)} className="h-8 text-xs" />
-              </div>
+              <Label className="text-[11px]">Роля в задачата</Label>
+              <Select value={p4AssignRole} onValueChange={setP4AssignRole}>
+                <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="owner">owner</SelectItem>
+                  <SelectItem value="assignee">assignee</SelectItem>
+                  <SelectItem value="reviewer">reviewer</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <div>
               <Label className="text-[11px]">Таг</Label>
@@ -512,11 +563,8 @@ export function ProceduresView({
                     title: p4Title,
                     project_id: Number(p4ProjectId),
                     status_id: Number(p4StatusId),
-                    priority: "high",
-                    estimated_hours: Number(p4Hours),
                     user_id: Number(p4UserId),
-                    assignment_role: "owner",
-                    allocated_hours: Number(p4AllocHours),
+                    assignment_role: p4AssignRole,
                     tag_id: p4TagId ? Number(p4TagId) : null,
                     resource_name: p4ResourceName,
                     file_url: p4FileUrl,

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
-import { Navbar, AppSection } from "@/components/navbar/Navbar";
+import { Sidebar, AppSection } from "@/components/navbar/Sidebar";
 import { KanbanFilterBar } from "@/components/filters/KanbanFilterBar";
 import { KanbanBoard } from "@/components/kanban/KanbanBoard";
 import { FolderExplorerView } from "@/components/explorer/FolderExplorerView";
@@ -37,16 +37,20 @@ export default function TaskMasterUniPage() {
   const [allTasks, setAllTasks] = useState<TaskWithDetails[]>([]);
   const [archivedTasks, setArchivedTasks] = useState<TaskWithDetails[]>([]);
 
-  // Navigation
   const [currentSection, setCurrentSection] = useState<AppSection>("board");
   const [viewMode, setViewMode] = useState<"kanban" | "folder">("kanban");
 
-  // Filters
+  // Filters (изпращат се като SQL параметри към GET /api/board)
   const [selectedProjectId, setSelectedProjectId] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedAssigneeId, setSelectedAssigneeId] = useState("all");
   const [selectedTagId, setSelectedTagId] = useState("all");
-  const [selectedPriority, setSelectedPriority] = useState("all");
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchQuery), 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   // Modals
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
@@ -62,7 +66,12 @@ export default function TaskMasterUniPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const data = await api.getBoard();
+      const data = await api.getBoard({
+        projectId: selectedProjectId,
+        userId: selectedAssigneeId,
+        tagId: selectedTagId,
+        search: debouncedSearch,
+      });
       setConnected(data.connected);
       setDbName(data.dbName);
       setPgVersion(data.pgVersion);
@@ -80,46 +89,37 @@ export default function TaskMasterUniPage() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [selectedProjectId, selectedAssigneeId, selectedTagId, debouncedSearch]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
-  const filteredTasks = useMemo(() => {
-    return tasks.filter((task) => {
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchTitle = task.title.toLowerCase().includes(q);
-        const matchDesc = task.description?.toLowerCase().includes(q) ?? false;
-        if (!matchTitle && !matchDesc) return false;
-      }
-      if (selectedProjectId !== "all" && String(task.project_id) !== selectedProjectId) {
-        return false;
-      }
-      if (selectedAssigneeId !== "all") {
-        if (!task.assignments.some((a) => String(a.user_id) === selectedAssigneeId)) return false;
-      }
-      if (selectedTagId !== "all") {
-        if (!task.tags.some((t) => String(t.id) === selectedTagId)) return false;
-      }
-      if (selectedPriority !== "all" && task.priority !== selectedPriority) {
-        return false;
-      }
-      return true;
-    });
-  }, [tasks, searchQuery, selectedProjectId, selectedAssigneeId, selectedTagId, selectedPriority]);
+  const currentProject = useMemo(
+    () =>
+      selectedProjectId !== "all"
+        ? projects.find((p) => String(p.id) === selectedProjectId) || null
+        : null,
+    [projects, selectedProjectId]
+  );
 
   const completedCount = useMemo(() => {
     const doneIds = new Set(statuses.filter((s) => s.is_done).map((s) => s.id));
-    return filteredTasks.filter((t) => doneIds.has(t.status_id)).length;
-  }, [filteredTasks, statuses]);
+    return tasks.filter((t) => doneIds.has(t.status_id)).length;
+  }, [tasks, statuses]);
 
-  // Task handlers
+  // Task handlers — при "Нова задача" parentTaskId е null; при "Нова подзадача" се задава автоматично!
   const handleOpenCreateTask = (statusId?: number, parentTaskId?: number) => {
     setEditingTask(null);
     setDefaultStatusId(statusId ?? statuses[0]?.id);
     setDefaultParentTaskId(parentTaskId ?? null);
+    setIsTaskModalOpen(true);
+  };
+
+  const handleCreateSubtask = (parentTask: TaskWithDetails) => {
+    setEditingTask(null);
+    setDefaultStatusId(parentTask.status_id || statuses[0]?.id);
+    setDefaultParentTaskId(parentTask.id);
     setIsTaskModalOpen(true);
   };
 
@@ -131,13 +131,13 @@ export default function TaskMasterUniPage() {
   };
 
   const handleArchiveTask = async (taskId: number) => {
-    if (!confirm("Архивиране на задачата (Soft Delete чрез sp_archive_or_delete_task)?")) return;
+    if (!confirm("Архивиране на задачата?")) return;
     await api.deleteOrArchiveTask(taskId, false);
     await loadData();
   };
 
   const handleDeleteTask = async (taskId: number) => {
-    if (!confirm("Окончателно изтриване на задачата и подзадачите й (Hard Delete)?")) return;
+    if (!confirm("Окончателно изтриване на задачата и подзадачите ѝ?")) return;
     await api.deleteOrArchiveTask(taskId, true);
     await loadData();
   };
@@ -158,7 +158,7 @@ export default function TaskMasterUniPage() {
   };
 
   const handleDeleteColumn = async (statusId: number) => {
-    if (!confirm("Изтриване на тази статус колона? (Невъзможно, ако има задачи с този статус заради FK ON DELETE RESTRICT)")) {
+    if (!confirm("Изтриване на тази статус колона? (Невъзможно, ако има задачи с този статус.)")) {
       return;
     }
     try {
@@ -173,7 +173,6 @@ export default function TaskMasterUniPage() {
   const handleSaveProject = async (data: {
     name: string;
     description?: string;
-    budget: number;
     start_date: string;
   }) => {
     if (editingProject) {
@@ -186,7 +185,7 @@ export default function TaskMasterUniPage() {
   };
 
   const handleDeleteProject = async (proj: Project) => {
-    if (!confirm(`Изтриване на проект "${proj.name}" и всички негови задачи (ON DELETE CASCADE)?`)) {
+    if (!confirm(`Изтриване на проект „${proj.name}“ и всички негови задачи?`)) {
       return;
     }
     await api.deleteProject(proj.id);
@@ -206,8 +205,8 @@ export default function TaskMasterUniPage() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-background text-foreground">
-      <Navbar
+    <div className="min-h-screen flex bg-background text-foreground">
+      <Sidebar
         connected={connected}
         dbName={dbName}
         pgVersion={pgVersion}
@@ -229,7 +228,7 @@ export default function TaskMasterUniPage() {
         onSectionChange={setCurrentSection}
       />
 
-      <main className="flex-1 w-full max-w-[1600px] mx-auto px-4 sm:px-6 pb-8">
+      <main className="flex-1 min-w-0 px-4 sm:px-6 pb-8 overflow-x-hidden">
         {!connected ? (
           <div className="my-10 max-w-2xl mx-auto rounded-2xl border border-amber-500/40 bg-card p-6 space-y-4 shadow-sm">
             <div className="flex items-center gap-3">
@@ -270,6 +269,29 @@ psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql`}
           <>
             {currentSection === "board" && (
               <>
+                <div className="pt-4 pb-2 border-b border-border/60">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h1 className="text-xl font-bold tracking-tight text-foreground">
+                      {currentProject ? currentProject.name : "Всички проекти"}
+                    </h1>
+                    {currentProject?.is_archived && (
+                      <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                        Архивиран
+                      </span>
+                    )}
+                    {currentProject?.start_date && (
+                      <span className="text-xs text-muted-foreground font-mono">
+                        • Начало: {currentProject.start_date.slice(0, 10)}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-1 max-w-3xl">
+                    {currentProject
+                      ? currentProject.description || "Няма добавено описание за този проект."
+                      : "Преглед на всички активни задачи и подзадачи във всички проекти."}
+                  </p>
+                </div>
+
                 <KanbanFilterBar
                   searchQuery={searchQuery}
                   onSearchChange={setSearchQuery}
@@ -277,17 +299,15 @@ psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql`}
                   onAssigneeChange={setSelectedAssigneeId}
                   selectedTagId={selectedTagId}
                   onTagChange={setSelectedTagId}
-                  selectedPriority={selectedPriority}
-                  onPriorityChange={setSelectedPriority}
                   tags={tags}
                   users={users}
-                  totalTasks={filteredTasks.length}
+                  totalTasks={tasks.length}
                   completedTasks={completedCount}
                   onResetFilters={() => {
                     setSearchQuery("");
+                    setDebouncedSearch("");
                     setSelectedAssigneeId("all");
                     setSelectedTagId("all");
-                    setSelectedPriority("all");
                   }}
                   onNewTask={() => handleOpenCreateTask()}
                   viewMode={viewMode}
@@ -298,9 +318,10 @@ psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql`}
                   {viewMode === "kanban" ? (
                     <KanbanBoard
                       statuses={statuses}
-                      tasks={filteredTasks}
+                      tasks={tasks}
                       onTasksChange={setTasks}
                       onAddTask={(statusId) => handleOpenCreateTask(statusId)}
+                      onAddSubtask={handleCreateSubtask}
                       onEditTask={handleOpenEditTask}
                       onArchiveTask={handleArchiveTask}
                       onDeleteTask={handleDeleteTask}
@@ -317,7 +338,7 @@ psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql`}
                     />
                   ) : (
                     <FolderExplorerView
-                      tasks={filteredTasks}
+                      tasks={tasks}
                       statuses={statuses}
                       onOpenTask={handleOpenEditTask}
                       onAddTask={handleOpenCreateTask}
@@ -378,6 +399,7 @@ psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql`}
         users={users}
         onRefresh={loadData}
         onNavigateToTask={(t) => setEditingTask(t)}
+        onCreateSubtask={handleCreateSubtask}
       />
 
       <ColumnModal

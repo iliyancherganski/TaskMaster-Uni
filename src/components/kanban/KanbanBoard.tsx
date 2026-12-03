@@ -26,6 +26,7 @@ interface KanbanBoardProps {
   tasks: TaskWithDetails[];
   onTasksChange: (tasks: TaskWithDetails[]) => void;
   onAddTask: (statusId: number) => void;
+  onAddSubtask: (parentTask: TaskWithDetails) => void;
   onEditTask: (task: TaskWithDetails) => void;
   onArchiveTask: (taskId: number) => void;
   onDeleteTask: (taskId: number) => void;
@@ -52,6 +53,7 @@ export function KanbanBoard({
   tasks,
   onTasksChange,
   onAddTask,
+  onAddSubtask,
   onEditTask,
   onArchiveTask,
   onDeleteTask,
@@ -164,6 +166,7 @@ export function KanbanBoard({
               tasks={columnTasks}
               allStatuses={statuses}
               onAddTask={onAddTask}
+              onAddSubtask={onAddSubtask}
               onEditTask={onEditTask}
               onArchiveTask={onArchiveTask}
               onDeleteTask={onDeleteTask}
@@ -181,7 +184,7 @@ export function KanbanBoard({
               <span>Нова статус колона</span>
             </Button>
             <p className="mt-2 text-[11px] text-muted-foreground">
-              Добавя запис в таблица <code>statuses</code>
+              Създайте нов етап за вашето табло
             </p>
           </div>
         </div>

@@ -14,7 +14,6 @@ export async function PATCH(
     const updated = await updateProject(id, {
       name: body.name,
       description: body.description,
-      budget: body.budget !== undefined ? Number(body.budget) : undefined,
       start_date: body.start_date,
       is_archived: body.is_archived,
     });

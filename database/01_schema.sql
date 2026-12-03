@@ -10,12 +10,6 @@
 --   3NF: Премахнати са транзитивните зависимости (напр. files сочи към
 --        resources, а не дублира task_id; tasks сочи към projects и statuses).
 --
--- Премахнати модули спрямо оригиналния TaskMaster:
---   - StudyGroups, StudyGroupConnections, EducationalMaterials, Tasks_EducationalMaterials
---   - IdeaBoards, IdeaNotes, IdeaStrings
---   - Skills, UsersSkills, Softwares, Tasks_Softwares
---   - Външната зависимост към auth.users, Supabase Storage и RLS политики.
---
 -- Запазени и адаптирани таблици: 9 нормализирани таблици (всяка с >= 3 полета,
 -- ясни PRIMARY KEY, FOREIGN KEY, NOT NULL, UNIQUE и CHECK ограничения).
 -- ============================================================================
@@ -32,19 +26,17 @@ DROP TABLE IF EXISTS statuses CASCADE;
 DROP TABLE IF EXISTS projects CASCADE;
 
 -- ============================================================================
--- 1. Таблица: projects (Проекти) — 8 полета
+-- 1. Таблица: projects (Проекти) — 7 полета
 -- ============================================================================
 CREATE TABLE projects (
     id          SERIAL PRIMARY KEY,
     name        VARCHAR(120) NOT NULL UNIQUE,
     description TEXT,
-    budget      NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
     start_date  DATE NOT NULL DEFAULT CURRENT_DATE,
     is_archived BOOLEAN NOT NULL DEFAULT FALSE,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CONSTRAINT chk_projects_name_len CHECK (LENGTH(TRIM(name)) >= 2),
-    CONSTRAINT chk_projects_budget_nonneg CHECK (budget >= 0)
+    CONSTRAINT chk_projects_name_len CHECK (LENGTH(TRIM(name)) >= 2)
 );
 
 -- ============================================================================
@@ -80,38 +72,35 @@ CREATE TABLE users (
 );
 
 -- ============================================================================
--- 4. Таблица: tasks (Задачи и йерархични подзадачи чрез parent_task_id) — 13 полета
+-- 4. Таблица: tasks (Задачи и йерархични подзадачи чрез parent_task_id) — 12 полета
 -- ============================================================================
 CREATE TABLE tasks (
-    id              SERIAL PRIMARY KEY,
-    title           VARCHAR(180) NOT NULL,
-    description     TEXT,
-    project_id      INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    status_id       INTEGER NOT NULL REFERENCES statuses(id) ON DELETE RESTRICT,
-    parent_task_id  INTEGER REFERENCES tasks(id) ON DELETE CASCADE,
-    priority        VARCHAR(20) NOT NULL DEFAULT 'medium',
-    estimated_hours NUMERIC(6, 2) NOT NULL DEFAULT 2.00,
-    due_date        DATE,
-    position        INTEGER NOT NULL DEFAULT 0,
-    is_archived     BOOLEAN NOT NULL DEFAULT FALSE,
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    id             SERIAL PRIMARY KEY,
+    title          VARCHAR(180) NOT NULL,
+    description    TEXT,
+    project_id     INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    status_id      INTEGER NOT NULL REFERENCES statuses(id) ON DELETE RESTRICT,
+    parent_task_id INTEGER REFERENCES tasks(id) ON DELETE CASCADE,
+    budget_eur     NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
+    due_date       DATE,
+    position       INTEGER NOT NULL DEFAULT 0,
+    is_archived    BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT chk_tasks_title_len CHECK (LENGTH(TRIM(title)) >= 2),
-    CONSTRAINT chk_tasks_priority_valid CHECK (priority IN ('low', 'medium', 'high', 'critical')),
-    CONSTRAINT chk_tasks_hours_range CHECK (estimated_hours > 0 AND estimated_hours <= 1000),
+    CONSTRAINT chk_tasks_budget_nonneg CHECK (budget_eur >= 0),
     CONSTRAINT chk_tasks_position_nonneg CHECK (position >= 0),
     CONSTRAINT chk_tasks_no_self_parent CHECK (parent_task_id IS NULL OR parent_task_id <> id)
 );
 
 -- ============================================================================
--- 5. Таблица: tags (Тагове за категоризация — заменя TaskTypes) — 5 полета
+-- 5. Таблица: tags (Тагове за категоризация — заменя TaskTypes) — 4 полета
 -- ============================================================================
 CREATE TABLE tags (
-    id          SERIAL PRIMARY KEY,
-    name        VARCHAR(50) NOT NULL UNIQUE,
-    color       VARCHAR(7) NOT NULL DEFAULT '#3b82f6',
-    description VARCHAR(255),
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    id         SERIAL PRIMARY KEY,
+    name       VARCHAR(50) NOT NULL UNIQUE,
+    color      VARCHAR(7) NOT NULL DEFAULT '#3b82f6',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT chk_tags_name_len CHECK (LENGTH(TRIM(name)) >= 2),
     CONSTRAINT chk_tags_color_hex CHECK (color ~ '^#[0-9A-Fa-f]{6}$')
 );
@@ -127,17 +116,15 @@ CREATE TABLE task_tags (
 );
 
 -- ============================================================================
--- 7. Таблица: task_assignments (Междинна M:N таблица между tasks и users) — 5 полета
+-- 7. Таблица: task_assignments (Междинна M:N таблица между tasks и users) — 4 полета
 -- ============================================================================
 CREATE TABLE task_assignments (
     task_id         INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     assignment_role VARCHAR(30) NOT NULL DEFAULT 'assignee',
-    allocated_hours NUMERIC(6, 2) NOT NULL DEFAULT 2.00,
     assigned_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (task_id, user_id),
-    CONSTRAINT chk_ta_role_valid CHECK (assignment_role IN ('owner', 'assignee', 'reviewer')),
-    CONSTRAINT chk_ta_hours_range CHECK (allocated_hours > 0 AND allocated_hours <= 500)
+    CONSTRAINT chk_ta_role_valid CHECK (assignment_role IN ('owner', 'assignee', 'reviewer'))
 );
 
 -- ============================================================================
@@ -177,7 +164,6 @@ CREATE INDEX idx_tasks_project_id     ON tasks(project_id);
 CREATE INDEX idx_tasks_status_id      ON tasks(status_id);
 CREATE INDEX idx_tasks_parent_task_id ON tasks(parent_task_id);
 CREATE INDEX idx_tasks_due_date       ON tasks(due_date);
-CREATE INDEX idx_tasks_priority       ON tasks(priority);
 CREATE INDEX idx_tasks_is_archived    ON tasks(is_archived);
 CREATE INDEX idx_task_tags_tag_id     ON task_tags(tag_id);
 CREATE INDEX idx_task_assign_user_id  ON task_assignments(user_id);

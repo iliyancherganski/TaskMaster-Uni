@@ -67,11 +67,9 @@ export function AdminCrudView({
   // Tags CRUD state
   const [newTagName, setNewTagName] = useState("");
   const [newTagColor, setNewTagColor] = useState("#3b82f6");
-  const [newTagDesc, setNewTagDesc] = useState("");
   const [editingTagId, setEditingTagId] = useState<number | null>(null);
   const [editTagName, setEditTagName] = useState("");
   const [editTagColor, setEditTagColor] = useState("#3b82f6");
-  const [editTagDesc, setEditTagDesc] = useState("");
 
   // Junction tables state
   const [assignments, setAssignments] = useState<TaskAssignment[]>([]);
@@ -79,7 +77,6 @@ export function AdminCrudView({
   const [jTaskId, setJTaskId] = useState(String(allTasks[0]?.id || ""));
   const [jUserId, setJUserId] = useState(String(users[0]?.id || ""));
   const [jRole, setJRole] = useState<AssignmentRole>("assignee");
-  const [jHours, setJHours] = useState("4");
   const [jTagId, setJTagId] = useState(String(tags[0]?.id || ""));
 
   const loadJunctions = async () => {
@@ -113,7 +110,6 @@ export function AdminCrudView({
 
   return (
     <div className="space-y-4 py-4">
-      {/* Sub-navigation */}
       <div className="flex flex-wrap items-center gap-2 border-b pb-3">
         {[
           { id: "users", label: `Потребители (${users.length})`, icon: UsersIcon },
@@ -298,14 +294,13 @@ export function AdminCrudView({
         </div>
       )}
 
-      {/* TAB 2: TAGS CRUD */}
+      {/* TAB 2: TAGS CRUD (без description) */}
       {subTab === "tags" && (
         <div className="space-y-4">
           <div className="rounded-2xl border bg-card p-4 space-y-3">
             <h3 className="text-sm font-bold">Добави таг (таблица <code>tags</code>)</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <Input placeholder="Име на таг *" value={newTagName} onChange={(e) => setNewTagName(e.target.value)} className="h-8 text-xs" />
-              <Input placeholder="Описание" value={newTagDesc} onChange={(e) => setNewTagDesc(e.target.value)} className="h-8 text-xs" />
               <div className="flex items-center gap-2">
                 <input type="color" value={newTagColor} onChange={(e) => setNewTagColor(e.target.value)} className="h-8 w-12 rounded border" />
                 <span className="font-mono text-xs">{newTagColor}</span>
@@ -315,9 +310,8 @@ export function AdminCrudView({
                 className="h-8 text-xs gap-1"
                 onClick={() =>
                   runAction(async () => {
-                    await api.createTag({ name: newTagName, color: newTagColor, description: newTagDesc });
+                    await api.createTag({ name: newTagName, color: newTagColor });
                     setNewTagName("");
-                    setNewTagDesc("");
                   })
                 }
               >
@@ -333,7 +327,6 @@ export function AdminCrudView({
                   <th className="px-3.5 py-2.5">ID</th>
                   <th className="px-3.5 py-2.5">Таг</th>
                   <th className="px-3.5 py-2.5">Цвят</th>
-                  <th className="px-3.5 py-2.5">Описание</th>
                   <th className="px-3.5 py-2.5 text-right">Действия</th>
                 </tr>
               </thead>
@@ -358,13 +351,6 @@ export function AdminCrudView({
                         tg.color
                       )}
                     </td>
-                    <td className="px-3.5 py-2">
-                      {editingTagId === tg.id ? (
-                        <Input value={editTagDesc} onChange={(e) => setEditTagDesc(e.target.value)} className="h-7 text-xs" />
-                      ) : (
-                        tg.description || "—"
-                      )}
-                    </td>
                     <td className="px-3.5 py-2 text-right space-x-1">
                       {editingTagId === tg.id ? (
                         <>
@@ -377,7 +363,6 @@ export function AdminCrudView({
                                 await api.updateTag(tg.id, {
                                   name: editTagName,
                                   color: editTagColor,
-                                  description: editTagDesc,
                                 });
                                 setEditingTagId(null);
                               })
@@ -399,7 +384,6 @@ export function AdminCrudView({
                               setEditingTagId(tg.id);
                               setEditTagName(tg.name);
                               setEditTagColor(tg.color);
-                              setEditTagDesc(tg.description || "");
                             }}
                           >
                             <Pencil className="h-3.5 w-3.5" />
@@ -427,12 +411,12 @@ export function AdminCrudView({
         </div>
       )}
 
-      {/* TAB 3: JUNCTION task_assignments */}
+      {/* TAB 3: JUNCTION task_assignments (без allocated_hours) */}
       {subTab === "assignments" && (
         <div className="space-y-4">
           <div className="rounded-2xl border bg-card p-4 space-y-3">
             <h3 className="text-sm font-bold">Добави запис в междинна таблица <code>task_assignments</code> (M:N)</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
               <Select value={jTaskId} onValueChange={setJTaskId}>
                 <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Задача" /></SelectTrigger>
                 <SelectContent>
@@ -457,7 +441,6 @@ export function AdminCrudView({
                   <SelectItem value="reviewer">reviewer</SelectItem>
                 </SelectContent>
               </Select>
-              <Input type="number" min={0.5} step="0.5" value={jHours} onChange={(e) => setJHours(e.target.value)} placeholder="Часове" className="h-8 text-xs" />
               <Button
                 size="sm"
                 className="h-8 text-xs gap-1"
@@ -468,7 +451,6 @@ export function AdminCrudView({
                         task_id: Number(jTaskId),
                         user_id: Number(jUserId),
                         assignment_role: jRole,
-                        allocated_hours: Number(jHours),
                       })
                       .then(() => {})
                   )
@@ -487,7 +469,6 @@ export function AdminCrudView({
                   <th className="px-3.5 py-2.5">Проект</th>
                   <th className="px-3.5 py-2.5">Потребител</th>
                   <th className="px-3.5 py-2.5">Роля</th>
-                  <th className="px-3.5 py-2.5">Часове</th>
                   <th className="px-3.5 py-2.5 text-right">Премахни</th>
                 </tr>
               </thead>
@@ -498,7 +479,6 @@ export function AdminCrudView({
                     <td className="px-3.5 py-2 text-muted-foreground">{a.project_name}</td>
                     <td className="px-3.5 py-2">{a.user_full_name}</td>
                     <td className="px-3.5 py-2 font-mono">{a.assignment_role}</td>
-                    <td className="px-3.5 py-2 font-mono">{a.allocated_hours} ч.</td>
                     <td className="px-3.5 py-2 text-right">
                       <Button
                         size="icon"
@@ -599,7 +579,7 @@ export function AdminCrudView({
                 <th className="px-3.5 py-2.5">ID</th>
                 <th className="px-3.5 py-2.5">Заглавие</th>
                 <th className="px-3.5 py-2.5">Проект</th>
-                <th className="px-3.5 py-2.5">Приоритет</th>
+                <th className="px-3.5 py-2.5">Краен срок</th>
                 <th className="px-3.5 py-2.5 text-right">Действия</th>
               </tr>
             </thead>
@@ -609,7 +589,7 @@ export function AdminCrudView({
                   <td className="px-3.5 py-2 font-mono">#{t.id}</td>
                   <td className="px-3.5 py-2 font-medium">{t.title}</td>
                   <td className="px-3.5 py-2 text-muted-foreground">{t.project?.name || "—"}</td>
-                  <td className="px-3.5 py-2 font-mono">{t.priority}</td>
+                  <td className="px-3.5 py-2 font-mono">{t.due_date || "—"}</td>
                   <td className="px-3.5 py-2 text-right space-x-2">
                     <Button
                       size="sm"

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import { ThemeProvider } from "@/components/theme/ThemeProvider";
 
 export const metadata: Metadata = {
   title: "TaskMaster Uni — Бази от данни (PostgreSQL + Raw SQL)",
@@ -18,9 +17,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="bg" suppressHydrationWarning>
-      <body className="font-sans min-h-screen bg-background text-foreground antialiased transition-colors duration-200">
-        <ThemeProvider>{children}</ThemeProvider>
+    <html lang="bg">
+      <body className="font-sans min-h-screen bg-background text-foreground antialiased">
+        {children}
       </body>
     </html>
   );

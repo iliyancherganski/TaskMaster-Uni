@@ -9,7 +9,6 @@ import {
   LayoutGrid,
   FolderTree,
   Plus,
-  Flag,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -29,8 +28,6 @@ interface KanbanFilterBarProps {
   onAssigneeChange: (id: string) => void;
   selectedTagId: string;
   onTagChange: (id: string) => void;
-  selectedPriority: string;
-  onPriorityChange: (p: string) => void;
   tags: Tag[];
   users: User[];
   totalTasks: number;
@@ -48,8 +45,6 @@ export function KanbanFilterBar({
   onAssigneeChange,
   selectedTagId,
   onTagChange,
-  selectedPriority,
-  onPriorityChange,
   tags,
   users,
   totalTasks,
@@ -62,14 +57,12 @@ export function KanbanFilterBar({
   const hasActiveFilters =
     Boolean(searchQuery) ||
     selectedAssigneeId !== "all" ||
-    selectedTagId !== "all" ||
-    selectedPriority !== "all";
+    selectedTagId !== "all";
 
   return (
     <div className="shrink-0 flex flex-col gap-2 py-2.5 border-b border-border bg-background/50">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[280px]">
-          {/* View Toggle: Kanban vs Folder Tree */}
           <div className="flex items-center rounded-lg border p-0.5 bg-muted/40 border-border">
             <button
               type="button"
@@ -97,8 +90,7 @@ export function KanbanFilterBar({
             </button>
           </div>
 
-          {/* Search */}
-          <div className="relative w-full max-w-[220px]">
+          <div className="relative w-full max-w-[240px]">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input
               placeholder="Търси задачи..."
@@ -117,8 +109,7 @@ export function KanbanFilterBar({
             )}
           </div>
 
-          {/* Assignee */}
-          <div className="w-40">
+          <div className="w-44">
             <Select value={selectedAssigneeId} onValueChange={onAssigneeChange}>
               <SelectTrigger className="h-9 text-xs">
                 <div className="flex items-center gap-1.5 truncate">
@@ -137,8 +128,7 @@ export function KanbanFilterBar({
             </Select>
           </div>
 
-          {/* Tag */}
-          <div className="w-36">
+          <div className="w-40">
             <Select value={selectedTagId} onValueChange={onTagChange}>
               <SelectTrigger className="h-9 text-xs">
                 <div className="flex items-center gap-1.5 truncate">
@@ -163,25 +153,6 @@ export function KanbanFilterBar({
             </Select>
           </div>
 
-          {/* Priority */}
-          <div className="w-36">
-            <Select value={selectedPriority} onValueChange={onPriorityChange}>
-              <SelectTrigger className="h-9 text-xs">
-                <div className="flex items-center gap-1.5 truncate">
-                  <Flag className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                  <SelectValue placeholder="Приоритет" />
-                </div>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Всички приоритети</SelectItem>
-                <SelectItem value="critical">Критичен</SelectItem>
-                <SelectItem value="high">Висок</SelectItem>
-                <SelectItem value="medium">Среден</SelectItem>
-                <SelectItem value="low">Нисък</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
           {hasActiveFilters && (
             <Button
               variant="ghost"
@@ -194,7 +165,6 @@ export function KanbanFilterBar({
           )}
         </div>
 
-        {/* Right: Metrics & New Task */}
         <div className="flex items-center gap-3">
           <div className="hidden sm:flex items-center gap-2.5 text-xs text-muted-foreground">
             <div>

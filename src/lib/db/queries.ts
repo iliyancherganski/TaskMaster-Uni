@@ -7,6 +7,7 @@
 
 import { sqlQuery, checkDatabaseHealth } from "./pool";
 import {
+  AssignmentRole,
   BoardPayload,
   FileAttachment,
   Project,
@@ -16,19 +17,25 @@ import {
   Tag,
   Task,
   TaskAssignment,
-  TaskPriority,
   TaskTagLink,
   TaskWithDetails,
   User,
   UserRole,
-  AssignmentRole,
 } from "@/types/database.types";
 import { callUpsertTask, callArchiveOrDeleteTask } from "./procedures";
 
+export interface BoardFilters {
+  projectId?: number | null;
+  userId?: number | null;
+  tagId?: number | null;
+  search?: string | null;
+}
+
 // ============================================================================
-// 1. Зареждане на цялото Kanban табло (явни SQL заявки, без SELECT *)
+// 1. Зареждане на Kanban таблото с SQL филтрация директно в PostgreSQL
+//    (WITH RECURSIVE + параметризиран WHERE + EXISTS, без SELECT *)
 // ============================================================================
-export async function fetchBoardData(): Promise<BoardPayload> {
+export async function fetchBoardData(filters: BoardFilters = {}): Promise<BoardPayload> {
   const health = await checkDatabaseHealth();
   if (!health.connected) {
     return {
@@ -44,19 +51,25 @@ export async function fetchBoardData(): Promise<BoardPayload> {
     };
   }
 
+  const projectId = filters.projectId ?? null;
+  const search = filters.search?.trim() || null;
+  const userId = filters.userId ?? null;
+  const tagId = filters.tagId ?? null;
+
   const [
     projectsRes,
     statusesRes,
     usersRes,
     tagsRes,
-    tasksRes,
+    activeTasksRes,
+    archivedTasksRes,
     taskTagsRes,
     assignmentsRes,
     resourcesRes,
     filesRes,
   ] = await Promise.all([
     sqlQuery<Project>(
-      `SELECT id, name, description, budget::FLOAT AS budget, start_date::TEXT AS start_date,
+      `SELECT id, name, description, start_date::TEXT AS start_date,
               is_archived, created_at::TEXT AS created_at, updated_at::TEXT AS updated_at
          FROM projects
         ORDER BY is_archived ASC, id ASC`
@@ -72,17 +85,54 @@ export async function fetchBoardData(): Promise<BoardPayload> {
         ORDER BY is_active DESC, full_name ASC`
     ),
     sqlQuery<Tag>(
-      `SELECT id, name, color, description, created_at::TEXT AS created_at
+      `SELECT id, name, color, created_at::TEXT AS created_at
          FROM tags
         ORDER BY name ASC`
     ),
+    // Параметризирана SQL филтрация на задачите по проект, текст (ILIKE), потребител и таг (EXISTS)
+    // + рекурсивно зареждане на подзадачите към съвпадащите основни задачи
+    sqlQuery<Task>(
+      `WITH RECURSIVE matched_tasks AS (
+         SELECT t.id, t.title, t.description, t.project_id, t.status_id, t.parent_task_id,
+                t.budget_eur::FLOAT AS budget_eur, t.due_date::TEXT AS due_date,
+                t.position, t.is_archived,
+                t.created_at::TEXT AS created_at, t.updated_at::TEXT AS updated_at
+           FROM tasks t
+          WHERE t.is_archived = FALSE
+            AND t.parent_task_id IS NULL
+            AND ($1::INTEGER IS NULL OR t.project_id = $1)
+            AND ($2::TEXT IS NULL OR t.title ILIKE '%' || $2 || '%' OR COALESCE(t.description, '') ILIKE '%' || $2 || '%')
+            AND ($3::INTEGER IS NULL OR EXISTS (
+                  SELECT 1 FROM task_assignments ta
+                   WHERE ta.task_id = t.id AND ta.user_id = $3
+                ))
+            AND ($4::INTEGER IS NULL OR EXISTS (
+                  SELECT 1 FROM task_tags tt
+                   WHERE tt.task_id = t.id AND tt.tag_id = $4
+                ))
+         UNION ALL
+         SELECT c.id, c.title, c.description, c.project_id, c.status_id, c.parent_task_id,
+                c.budget_eur::FLOAT AS budget_eur, c.due_date::TEXT AS due_date,
+                c.position, c.is_archived,
+                c.created_at::TEXT AS created_at, c.updated_at::TEXT AS updated_at
+           FROM tasks c
+           INNER JOIN matched_tasks mt ON c.parent_task_id = mt.id
+          WHERE c.is_archived = FALSE
+       )
+       SELECT id, title, description, project_id, status_id, parent_task_id,
+              budget_eur, due_date, position, is_archived, created_at, updated_at
+         FROM matched_tasks
+        ORDER BY position ASC, id ASC`,
+      [projectId, search, userId, tagId]
+    ),
     sqlQuery<Task>(
       `SELECT id, title, description, project_id, status_id, parent_task_id,
-              priority, estimated_hours::FLOAT AS estimated_hours,
-              due_date::TEXT AS due_date, position, is_archived,
+              budget_eur::FLOAT AS budget_eur, due_date::TEXT AS due_date,
+              position, is_archived,
               created_at::TEXT AS created_at, updated_at::TEXT AS updated_at
          FROM tasks
-        ORDER BY position ASC, id ASC`
+        WHERE is_archived = TRUE
+        ORDER BY updated_at DESC, id DESC`
     ),
     sqlQuery<TaskTagLink>(
       `SELECT tt.task_id, tt.tag_id, tt.assigned_at::TEXT AS assigned_at,
@@ -93,7 +143,6 @@ export async function fetchBoardData(): Promise<BoardPayload> {
     ),
     sqlQuery<TaskAssignment>(
       `SELECT ta.task_id, ta.user_id, ta.assignment_role,
-              ta.allocated_hours::FLOAT AS allocated_hours,
               ta.assigned_at::TEXT AS assigned_at,
               u.full_name AS user_full_name, u.email AS user_email,
               u.role AS user_role, u.avatar_url AS user_avatar_url
@@ -130,7 +179,6 @@ export async function fetchBoardData(): Promise<BoardPayload> {
   const statusMap = new Map(statuses.map((s) => [s.id, s]));
   const tagMap = new Map(tags.map((t) => [t.id, t]));
 
-  // Групиране на файлове по resource_id
   const filesByResource = new Map<number, FileAttachment[]>();
   for (const f of filesRes.rows) {
     const arr = filesByResource.get(f.resource_id) ?? [];
@@ -138,7 +186,6 @@ export async function fetchBoardData(): Promise<BoardPayload> {
     filesByResource.set(f.resource_id, arr);
   }
 
-  // Групиране на ресурси по task_id
   const resourcesByTask = new Map<number, ResourceWithFiles[]>();
   for (const r of resourcesRes.rows) {
     const arr = resourcesByTask.get(r.task_id) ?? [];
@@ -149,7 +196,6 @@ export async function fetchBoardData(): Promise<BoardPayload> {
     resourcesByTask.set(r.task_id, arr);
   }
 
-  // Групиране на тагове по task_id
   const tagsByTask = new Map<number, Tag[]>();
   for (const tt of taskTagsRes.rows) {
     const tagObj = tagMap.get(tt.tag_id);
@@ -160,7 +206,6 @@ export async function fetchBoardData(): Promise<BoardPayload> {
     }
   }
 
-  // Групиране на назначения по task_id
   const assignmentsByTask = new Map<number, TaskAssignment[]>();
   for (const ta of assignmentsRes.rows) {
     const arr = assignmentsByTask.get(ta.task_id) ?? [];
@@ -168,8 +213,7 @@ export async function fetchBoardData(): Promise<BoardPayload> {
     assignmentsByTask.set(ta.task_id, arr);
   }
 
-  // Изграждане на обогатените задачи
-  const enrichedAll: TaskWithDetails[] = tasksRes.rows.map((t) => ({
+  const enrichTask = (t: Task): TaskWithDetails => ({
     ...t,
     project: projectMap.get(t.project_id) ?? null,
     status: statusMap.get(t.status_id) ?? null,
@@ -177,12 +221,11 @@ export async function fetchBoardData(): Promise<BoardPayload> {
     assignments: assignmentsByTask.get(t.id) ?? [],
     resources: resourcesByTask.get(t.id) ?? [],
     subtasks: [],
-  }));
+  });
 
-  const activeTasks = enrichedAll.filter((t) => !t.is_archived);
-  const archivedTasks = enrichedAll.filter((t) => t.is_archived);
+  const activeTasks: TaskWithDetails[] = activeTasksRes.rows.map(enrichTask);
+  const archivedTasks: TaskWithDetails[] = archivedTasksRes.rows.map(enrichTask);
 
-  // Изграждане на дървото от подзадачи и breadcrumbs за активните задачи
   const activeMap = new Map(activeTasks.map((t) => [t.id, t]));
   const rootTasks: TaskWithDetails[] = [];
 
@@ -229,7 +272,7 @@ export async function fetchBoardData(): Promise<BoardPayload> {
 // ============================================================================
 export async function listProjects(): Promise<Project[]> {
   const res = await sqlQuery<Project>(
-    `SELECT id, name, description, budget::FLOAT AS budget, start_date::TEXT AS start_date,
+    `SELECT id, name, description, start_date::TEXT AS start_date,
             is_archived, created_at::TEXT AS created_at, updated_at::TEXT AS updated_at
        FROM projects
       ORDER BY is_archived ASC, id ASC`
@@ -240,20 +283,14 @@ export async function listProjects(): Promise<Project[]> {
 export async function createProject(data: {
   name: string;
   description?: string | null;
-  budget?: number;
   start_date?: string | null;
 }): Promise<Project> {
   const res = await sqlQuery<Project>(
-    `INSERT INTO projects (name, description, budget, start_date)
-     VALUES ($1, $2, $3, COALESCE($4::DATE, CURRENT_DATE))
-     RETURNING id, name, description, budget::FLOAT AS budget, start_date::TEXT AS start_date,
+    `INSERT INTO projects (name, description, start_date)
+     VALUES ($1, $2, COALESCE($3::DATE, CURRENT_DATE))
+     RETURNING id, name, description, start_date::TEXT AS start_date,
                is_archived, created_at::TEXT AS created_at, updated_at::TEXT AS updated_at`,
-    [
-      data.name.trim(),
-      data.description?.trim() || null,
-      data.budget ?? 0,
-      data.start_date || null,
-    ]
+    [data.name.trim(), data.description?.trim() || null, data.start_date || null]
   );
   return res.rows[0];
 }
@@ -263,7 +300,6 @@ export async function updateProject(
   data: {
     name?: string;
     description?: string | null;
-    budget?: number;
     start_date?: string;
     is_archived?: boolean;
   }
@@ -272,19 +308,17 @@ export async function updateProject(
     `UPDATE projects
         SET name        = COALESCE($2, name),
             description = CASE WHEN $3::BOOLEAN THEN $4 ELSE description END,
-            budget      = COALESCE($5, budget),
-            start_date  = COALESCE($6::DATE, start_date),
-            is_archived = COALESCE($7, is_archived),
+            start_date  = COALESCE($5::DATE, start_date),
+            is_archived = COALESCE($6, is_archived),
             updated_at  = NOW()
       WHERE id = $1
-     RETURNING id, name, description, budget::FLOAT AS budget, start_date::TEXT AS start_date,
+     RETURNING id, name, description, start_date::TEXT AS start_date,
                is_archived, created_at::TEXT AS created_at, updated_at::TEXT AS updated_at`,
     [
       id,
       data.name !== undefined ? data.name.trim() : null,
       data.description !== undefined,
       data.description?.trim() || null,
-      data.budget ?? null,
       data.start_date || null,
       data.is_archived ?? null,
     ]
@@ -453,45 +487,34 @@ export async function deleteUser(id: number): Promise<void> {
 // ============================================================================
 export async function listTags(): Promise<Tag[]> {
   const res = await sqlQuery<Tag>(
-    `SELECT id, name, color, description, created_at::TEXT AS created_at
+    `SELECT id, name, color, created_at::TEXT AS created_at
        FROM tags
       ORDER BY name ASC`
   );
   return res.rows;
 }
 
-export async function createTag(data: {
-  name: string;
-  color: string;
-  description?: string | null;
-}): Promise<Tag> {
+export async function createTag(data: { name: string; color: string }): Promise<Tag> {
   const res = await sqlQuery<Tag>(
-    `INSERT INTO tags (name, color, description)
-     VALUES ($1, $2, $3)
-     RETURNING id, name, color, description, created_at::TEXT AS created_at`,
-    [data.name.trim(), data.color, data.description?.trim() || null]
+    `INSERT INTO tags (name, color)
+     VALUES ($1, $2)
+     RETURNING id, name, color, created_at::TEXT AS created_at`,
+    [data.name.trim(), data.color]
   );
   return res.rows[0];
 }
 
 export async function updateTag(
   id: number,
-  data: { name?: string; color?: string; description?: string | null }
+  data: { name?: string; color?: string }
 ): Promise<Tag> {
   const res = await sqlQuery<Tag>(
     `UPDATE tags
-        SET name        = COALESCE($2, name),
-            color       = COALESCE($3, color),
-            description = CASE WHEN $4::BOOLEAN THEN $5 ELSE description END
+        SET name  = COALESCE($2, name),
+            color = COALESCE($3, color)
       WHERE id = $1
-     RETURNING id, name, color, description, created_at::TEXT AS created_at`,
-    [
-      id,
-      data.name !== undefined ? data.name.trim() : null,
-      data.color ?? null,
-      data.description !== undefined,
-      data.description?.trim() || null,
-    ]
+     RETURNING id, name, color, created_at::TEXT AS created_at`,
+    [id, data.name !== undefined ? data.name.trim() : null, data.color ?? null]
   );
   if (!res.rows[0]) throw new Error(`Таг с ID=${id} не е намерен.`);
   return res.rows[0];
@@ -512,14 +535,12 @@ export async function saveTaskWithRelations(input: {
   project_id: number;
   status_id: number;
   parent_task_id?: number | null;
-  priority: TaskPriority;
-  estimated_hours: number;
+  budget_eur?: number;
   due_date?: string | null;
   position?: number;
   tag_ids?: number[];
-  assignments?: { user_id: number; assignment_role: AssignmentRole; allocated_hours: number }[];
+  assignments?: { user_id: number; assignment_role: AssignmentRole }[];
 }) {
-  // Извиква съхранена процедура #1 (sp_upsert_task) с всички валидации
   const procResult = await callUpsertTask({
     task_id: input.id ?? null,
     title: input.title,
@@ -527,8 +548,7 @@ export async function saveTaskWithRelations(input: {
     project_id: input.project_id,
     status_id: input.status_id,
     parent_task_id: input.parent_task_id ?? null,
-    priority: input.priority,
-    estimated_hours: input.estimated_hours,
+    budget_eur: input.budget_eur ?? 0,
     due_date: input.due_date ?? null,
     position: input.position ?? 0,
   });
@@ -536,7 +556,6 @@ export async function saveTaskWithRelations(input: {
   const taskId = procResult.task_id;
   if (!taskId) throw new Error("Неуспешен запис на задачата.");
 
-  // Синхронизация на междинна таблица task_tags (ако е подадена)
   if (input.tag_ids !== undefined) {
     await sqlQuery(`DELETE FROM task_tags WHERE task_id = $1`, [taskId]);
     for (const tagId of input.tag_ids) {
@@ -547,17 +566,15 @@ export async function saveTaskWithRelations(input: {
     }
   }
 
-  // Синхронизация на междинна таблица task_assignments (ако е подадена)
   if (input.assignments !== undefined) {
     await sqlQuery(`DELETE FROM task_assignments WHERE task_id = $1`, [taskId]);
     for (const a of input.assignments) {
       await sqlQuery(
-        `INSERT INTO task_assignments (task_id, user_id, assignment_role, allocated_hours)
-         VALUES ($1, $2, $3, $4)
+        `INSERT INTO task_assignments (task_id, user_id, assignment_role)
+         VALUES ($1, $2, $3)
          ON CONFLICT (task_id, user_id) DO UPDATE
-           SET assignment_role = EXCLUDED.assignment_role,
-               allocated_hours = EXCLUDED.allocated_hours`,
-        [taskId, a.user_id, a.assignment_role || "assignee", a.allocated_hours || 2.0]
+           SET assignment_role = EXCLUDED.assignment_role`,
+        [taskId, a.user_id, a.assignment_role || "assignee"]
       );
     }
   }
@@ -600,7 +617,6 @@ export async function archiveOrDeleteTask(taskId: number, hardDelete: boolean) {
 export async function listAllTaskAssignments(): Promise<TaskAssignment[]> {
   const res = await sqlQuery<TaskAssignment>(
     `SELECT ta.task_id, ta.user_id, ta.assignment_role,
-            ta.allocated_hours::FLOAT AS allocated_hours,
             ta.assigned_at::TEXT AS assigned_at,
             u.full_name AS user_full_name, u.email AS user_email, u.role AS user_role,
             t.title AS task_title, p.name AS project_name
@@ -617,18 +633,14 @@ export async function addTaskAssignment(data: {
   task_id: number;
   user_id: number;
   assignment_role: AssignmentRole;
-  allocated_hours: number;
 }): Promise<TaskAssignment> {
   const res = await sqlQuery<TaskAssignment>(
-    `INSERT INTO task_assignments (task_id, user_id, assignment_role, allocated_hours)
-     VALUES ($1, $2, $3, $4)
+    `INSERT INTO task_assignments (task_id, user_id, assignment_role)
+     VALUES ($1, $2, $3)
      ON CONFLICT (task_id, user_id) DO UPDATE
-       SET assignment_role = EXCLUDED.assignment_role,
-           allocated_hours = EXCLUDED.allocated_hours
-     RETURNING task_id, user_id, assignment_role,
-               allocated_hours::FLOAT AS allocated_hours,
-               assigned_at::TEXT AS assigned_at`,
-    [data.task_id, data.user_id, data.assignment_role, data.allocated_hours]
+       SET assignment_role = EXCLUDED.assignment_role
+     RETURNING task_id, user_id, assignment_role, assigned_at::TEXT AS assigned_at`,
+    [data.task_id, data.user_id, data.assignment_role]
   );
   return res.rows[0];
 }

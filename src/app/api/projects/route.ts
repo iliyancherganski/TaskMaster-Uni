@@ -21,7 +21,6 @@ export async function POST(req: NextRequest) {
     const created = await createProject({
       name: String(body.name || ""),
       description: body.description ?? null,
-      budget: body.budget !== undefined ? Number(body.budget) : 0,
       start_date: body.start_date ?? null,
     });
     return NextResponse.json(created, { status: 201 });

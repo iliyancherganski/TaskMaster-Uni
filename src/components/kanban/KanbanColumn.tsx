@@ -20,6 +20,7 @@ interface KanbanColumnProps {
   tasks: TaskWithDetails[];
   allStatuses: Status[];
   onAddTask: (statusId: number) => void;
+  onAddSubtask: (parentTask: TaskWithDetails) => void;
   onEditTask: (task: TaskWithDetails) => void;
   onArchiveTask: (taskId: number) => void;
   onDeleteTask: (taskId: number) => void;
@@ -33,6 +34,7 @@ export function KanbanColumn({
   tasks,
   allStatuses,
   onAddTask,
+  onAddSubtask,
   onEditTask,
   onArchiveTask,
   onDeleteTask,
@@ -138,6 +140,7 @@ export function KanbanColumn({
               status={status}
               allStatuses={allStatuses}
               onEdit={onEditTask}
+              onAddSubtask={onAddSubtask}
               onArchive={onArchiveTask}
               onDelete={onDeleteTask}
               onOpenSubtask={onOpenSubtask}

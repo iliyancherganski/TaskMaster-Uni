@@ -14,7 +14,6 @@ export async function PATCH(
     const updated = await updateTag(id, {
       name: body.name,
       color: body.color,
-      description: body.description,
     });
     return NextResponse.json(updated);
   } catch (err: unknown) {

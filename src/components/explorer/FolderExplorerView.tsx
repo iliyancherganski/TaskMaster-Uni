@@ -9,7 +9,6 @@ import {
   Plus,
   ExternalLink,
   Trash2,
-  Clock,
 } from "lucide-react";
 import { TaskWithDetails, Status } from "@/types/database.types";
 import { Button } from "@/components/ui/button";
@@ -101,8 +100,8 @@ function TreeNode({
             </span>
           )}
 
-          <span className="hidden md:inline-flex items-center gap-1 text-[11px] font-mono text-muted-foreground">
-            <Clock className="h-3 w-3" /> {task.estimated_hours}ч
+          <span className="hidden md:inline-flex items-center text-[11px] font-mono font-semibold px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+            €{Number(task.budget_eur ?? 0).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
           </span>
 
           {task.due_date && (
@@ -116,7 +115,7 @@ function TreeNode({
               {task.assignments.map((a) => (
                 <Avatar key={a.user_id} className="h-6 w-6 ring-1 ring-background" title={a.user_full_name}>
                   {a.user_avatar_url && <AvatarImage src={a.user_avatar_url} />}
-                  <AvatarFallback className="text-[8px]">{getInitials(a.user_full_name || "U")}</AvatarFallback>
+                  <AvatarFallback className="text-[8px] font-semibold bg-slate-200 text-slate-700">{getInitials(a.user_full_name || "U")}</AvatarFallback>
                 </Avatar>
               ))}
             </div>
@@ -132,7 +131,7 @@ function TreeNode({
               size="icon"
               className="h-7 w-7 text-muted-foreground hover:text-foreground"
               onClick={() => onAddSubtask(task.id)}
-              title="Добави подзадача (parent_task_id)"
+              title="Добави подзадача"
             >
               <Plus className="h-3.5 w-3.5" />
             </Button>
@@ -187,7 +186,7 @@ export function FolderExplorerView({
               Йерархия на задачите и подзадачите
             </h3>
             <p className="text-xs text-muted-foreground">
-              Самореферентна връзка <code>tasks.parent_task_id → tasks.id</code> с каскадно изтриване.
+              Дървовиден преглед на задачите и техните подзадачи.
             </p>
           </div>
         </div>

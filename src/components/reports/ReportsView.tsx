@@ -51,21 +51,20 @@ const REPORTS: ReportDef[] = [
     badge: "Изискване (a)",
     sortOptions: [
       { value: "due_date", label: "Краен срок" },
-      { value: "priority", label: "Приоритет" },
-      { value: "estimated_hours", label: "Прогнозни часове" },
       { value: "title", label: "Заглавие" },
       { value: "project_name", label: "Проект" },
+      { value: "created_at", label: "Дата на създаване" },
     ],
     defaultSort: "due_date",
     defaultDir: "ASC",
   },
   {
-    id: "range-dates-hours",
-    shortTitle: "2. Диапазон дати и часове",
+    id: "range-dates",
+    shortTitle: "2. Диапазон от дати",
     badge: "Изискване (c)",
     sortOptions: [
       { value: "due_date", label: "Краен срок" },
-      { value: "estimated_hours", label: "Часове" },
+      { value: "created_at", label: "Дата на създаване" },
       { value: "project_name", label: "Проект" },
       { value: "title", label: "Заглавие" },
     ],
@@ -74,15 +73,15 @@ const REPORTS: ReportDef[] = [
   },
   {
     id: "above-average-subquery",
-    shortTitle: "3. Над средната трудоемкост",
+    shortTitle: "3. Участници над средното",
     badge: "Изискване (b) Subquery",
     sortOptions: [
-      { value: "estimated_hours", label: "Прогнозни часове" },
+      { value: "assignee_count", label: "Брой участници" },
       { value: "subtask_count", label: "Брой подзадачи" },
       { value: "due_date", label: "Краен срок" },
       { value: "title", label: "Заглавие" },
     ],
-    defaultSort: "estimated_hours",
+    defaultSort: "assignee_count",
     defaultDir: "DESC",
   },
   {
@@ -90,12 +89,13 @@ const REPORTS: ReportDef[] = [
     shortTitle: "4. Статистика по проекти",
     badge: "Изискване (d) GROUP BY",
     sortOptions: [
-      { value: "total_estimated_hours", label: "Общо часове" },
       { value: "total_tasks", label: "Брой задачи" },
-      { value: "budget", label: "Бюджет" },
+      { value: "completed_tasks", label: "Завършени задачи" },
+      { value: "active_members", label: "Участници" },
       { value: "project_name", label: "Име на проект" },
+      { value: "start_date", label: "Начална дата" },
     ],
-    defaultSort: "total_estimated_hours",
+    defaultSort: "total_tasks",
     defaultDir: "DESC",
   },
   {
@@ -103,12 +103,12 @@ const REPORTS: ReportDef[] = [
     shortTitle: "5. Натовареност по потребители",
     badge: "Изискване (d) + (a)",
     sortOptions: [
-      { value: "total_allocated_hours", label: "Разпределени часове" },
       { value: "assigned_tasks_count", label: "Брой задачи" },
+      { value: "completed_tasks_count", label: "Завършени" },
       { value: "full_name", label: "Име" },
       { value: "role", label: "Роля" },
     ],
-    defaultSort: "total_allocated_hours",
+    defaultSort: "assigned_tasks_count",
     defaultDir: "DESC",
   },
   {
@@ -117,8 +117,8 @@ const REPORTS: ReportDef[] = [
     badge: "Изискване (b) + (c)",
     sortOptions: [
       { value: "due_date", label: "Краен срок" },
-      { value: "estimated_hours", label: "Часове" },
       { value: "title", label: "Заглавие" },
+      { value: "project_name", label: "Проект" },
     ],
     defaultSort: "due_date",
     defaultDir: "ASC",
@@ -129,7 +129,7 @@ const REPORTS: ReportDef[] = [
     badge: "Изискване (d) GROUP BY",
     sortOptions: [
       { value: "usage_count", label: "Брой задачи" },
-      { value: "total_hours", label: "Общо часове" },
+      { value: "projects_count", label: "Брой проекти" },
       { value: "tag_name", label: "Име на таг" },
     ],
     defaultSort: "usage_count",
@@ -154,11 +154,24 @@ const REPORTS: ReportDef[] = [
     badge: "Бонус Self-JOIN",
     sortOptions: [
       { value: "parent_title", label: "Родителска задача" },
-      { value: "subtask_hours", label: "Часове на подзадача" },
+      { value: "subtask_title", label: "Подзадача" },
       { value: "subtask_due_date", label: "Краен срок" },
     ],
     defaultSort: "parent_title",
     defaultDir: "ASC",
+  },
+  {
+    id: "tags-budget-groupby",
+    shortTitle: "10. Бюджет по тагове",
+    badge: "GROUP BY + SUM",
+    sortOptions: [
+      { value: "total_budget_eur", label: "Общ бюджет (€)" },
+      { value: "avg_budget_eur", label: "Среден бюджет (€)" },
+      { value: "root_tasks_count", label: "Брой родителски задачи" },
+      { value: "tag_name", label: "Име на таг" },
+    ],
+    defaultSort: "total_budget_eur",
+    defaultDir: "DESC",
   },
 ];
 
@@ -166,22 +179,19 @@ export function ReportsView({ projects, statuses, users, tags }: ReportsViewProp
   const [activeId, setActiveId] = useState<string>(REPORTS[0].id);
   const [sortBy, setSortBy] = useState<string>(REPORTS[0].defaultSort);
   const [sortDir, setSortDir] = useState<"ASC" | "DESC">(REPORTS[0].defaultDir);
-  const [showSql, setShowSql] = useState<boolean>(true);
+  const [showSql, setShowSql] = useState<boolean>(false);
 
-  // Common filter states
   const [keyword, setKeyword] = useState("");
   const [projectId, setProjectId] = useState("all");
   const [statusId, setStatusId] = useState("all");
-  const [priority, setPriority] = useState("all");
   const [userId, setUserId] = useState("all");
   const [tagId, setTagId] = useState("all");
   const [includeArchived, setIncludeArchived] = useState(false);
 
-  // Range & specific filters
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
-  const [minHours, setMinHours] = useState("");
-  const [maxHours, setMaxHours] = useState("");
+  const [createdFrom, setCreatedFrom] = useState("");
+  const [createdTo, setCreatedTo] = useState("");
   const [minTasks, setMinTasks] = useState("0");
   const [role, setRole] = useState("all");
   const [onlyActive, setOnlyActive] = useState(true);
@@ -190,6 +200,7 @@ export function ReportsView({ projects, statuses, users, tags }: ReportsViewProp
   const [resourceType, setResourceType] = useState("all");
   const [minSizeKb, setMinSizeKb] = useState("0");
   const [maxSizeKb, setMaxSizeKb] = useState("5000");
+  const [minBudget, setMinBudget] = useState("0");
 
   const [result, setResult] = useState<ReportResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -215,29 +226,28 @@ export function ReportsView({ projects, statuses, users, tags }: ReportsViewProp
         query.keyword = keyword;
         query.projectId = projectId;
         query.statusId = statusId;
-        query.priority = priority;
         query.userId = userId;
         query.tagId = tagId;
         query.includeArchived = includeArchived;
-      } else if (activeId === "range-dates-hours") {
+      } else if (activeId === "range-dates") {
         query.dateFrom = dateFrom;
         query.dateTo = dateTo;
-        query.minHours = minHours;
-        query.maxHours = maxHours;
+        query.createdFrom = createdFrom;
+        query.createdTo = createdTo;
         query.projectId = projectId;
       } else if (activeId === "above-average-subquery") {
         query.projectId = projectId;
-        query.priority = priority;
+        query.statusId = statusId;
       } else if (activeId === "project-summary-groupby") {
         query.includeArchived = includeArchived;
         query.minTasks = minTasks;
       } else if (activeId === "user-workload-groupby") {
         query.role = role;
-        query.minHours = minHours;
+        query.minTasks = minTasks;
         query.onlyActive = onlyActive;
       } else if (activeId === "deadlines-and-unassigned") {
         query.windowDays = windowDays;
-        query.priority = priority;
+        query.projectId = projectId;
         query.onlyUnassigned = onlyUnassigned;
       } else if (activeId === "tags-analytics") {
         query.projectId = projectId;
@@ -251,6 +261,10 @@ export function ReportsView({ projects, statuses, users, tags }: ReportsViewProp
       } else if (activeId === "subtasks-hierarchy") {
         query.projectId = projectId;
         query.statusId = statusId;
+      } else if (activeId === "tags-budget-groupby") {
+        query.projectId = projectId;
+        query.tagId = tagId;
+        query.minBudget = minBudget;
       }
 
       const data = await api.runReport(activeId, query);
@@ -261,9 +275,9 @@ export function ReportsView({ projects, statuses, users, tags }: ReportsViewProp
       setLoading(false);
     }
   }, [
-    activeId, sortBy, sortDir, keyword, projectId, statusId, priority, userId, tagId,
-    includeArchived, dateFrom, dateTo, minHours, maxHours, minTasks, role, onlyActive,
-    windowDays, onlyUnassigned, resourceType, minSizeKb, maxSizeKb,
+    activeId, sortBy, sortDir, keyword, projectId, statusId, userId, tagId,
+    includeArchived, dateFrom, dateTo, createdFrom, createdTo, minTasks, role, onlyActive,
+    windowDays, onlyUnassigned, resourceType, minSizeKb, maxSizeKb, minBudget,
   ]);
 
   useEffect(() => {
@@ -273,17 +287,13 @@ export function ReportsView({ projects, statuses, users, tags }: ReportsViewProp
   const columns = result && result.rows.length > 0 ? Object.keys(result.rows[0]) : [];
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 py-4">
-      {/* Left Report Menu */}
-      <aside className="lg:col-span-3 space-y-1.5">
-        <div className="px-2 pb-2">
-          <h2 className="text-sm font-bold flex items-center gap-2">
-            <BarChart3 className="h-4 w-4 text-emerald-500" />
-            SQL Справки и Търсения (9)
+    <div className="flex flex-col lg:flex-row gap-5 py-4 items-start">
+      <aside className="w-full lg:w-56 shrink-0 space-y-1">
+        <div className="px-2 pb-1.5">
+          <h2 className="text-xs font-bold flex items-center gap-1.5">
+            <BarChart3 className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+            <span>SQL Справки и Търсения</span>
           </h2>
-          <p className="text-[11px] text-muted-foreground mt-0.5">
-            Явни JOIN заявки без <code>SELECT *</code>, с филтри и сортиране.
-          </p>
         </div>
 
         {REPORTS.map((r) => (
@@ -291,28 +301,21 @@ export function ReportsView({ projects, statuses, users, tags }: ReportsViewProp
             key={r.id}
             type="button"
             onClick={() => handleSelectReport(r)}
-            className={`w-full text-left px-3 py-2.5 rounded-xl border transition-all cursor-pointer ${
+            className={`w-full text-left px-2.5 py-2 rounded-lg border transition-all cursor-pointer ${
               activeId === r.id
                 ? "bg-primary/10 border-primary/40 text-foreground shadow-xs"
                 : "bg-card border-border/70 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
             }`}
           >
-            <div className="text-xs font-semibold">{r.shortTitle}</div>
-            <div className="text-[10px] font-mono text-primary mt-0.5">{r.badge}</div>
+            <div className="text-[11px] font-semibold leading-snug">{r.shortTitle}</div>
           </button>
         ))}
       </aside>
 
-      {/* Right Content: Filters, Results & Live SQL */}
-      <section className="lg:col-span-9 space-y-4">
+      <section className="flex-1 min-w-0 w-full space-y-4">
         <div className="rounded-2xl border bg-card p-4 space-y-4 shadow-xs">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h3 className="text-base font-bold">{result?.title || activeDef.shortTitle}</h3>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                {result?.requirement || activeDef.badge}
-              </p>
-            </div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="text-base font-bold">{result?.title || activeDef.shortTitle}</h3>
             <div className="flex items-center gap-2">
               <Button
                 type="button"
@@ -352,42 +355,21 @@ export function ReportsView({ projects, statuses, users, tags }: ReportsViewProp
             )}
 
             {(activeId === "multi-search" ||
-              activeId === "range-dates-hours" ||
+              activeId === "range-dates" ||
               activeId === "above-average-subquery" ||
+              activeId === "deadlines-and-unassigned" ||
               activeId === "tags-analytics" ||
               activeId === "files-resources-register" ||
-              activeId === "subtasks-hierarchy") && (
+              activeId === "subtasks-hierarchy" ||
+              activeId === "tags-budget-groupby") && (
               <div className="space-y-1">
                 <Label className="text-[11px]">Проект</Label>
                 <Select value={projectId} onValueChange={setProjectId}>
-                  <SelectTrigger className="h-8 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
+                  <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">Всички проекти</SelectItem>
                     {projects.map((p) => (
-                      <SelectItem key={p.id} value={String(p.id)}>
-                        {p.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-
-            {(activeId === "multi-search" || activeId === "subtasks-hierarchy") && (
-              <div className="space-y-1">
-                <Label className="text-[11px]">Статус</Label>
-                <Select value={statusId} onValueChange={setStatusId}>
-                  <SelectTrigger className="h-8 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">Всички статуси</SelectItem>
-                    {statuses.map((s) => (
-                      <SelectItem key={s.id} value={String(s.id)}>
-                        {s.name}
-                      </SelectItem>
+                      <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -396,19 +378,16 @@ export function ReportsView({ projects, statuses, users, tags }: ReportsViewProp
 
             {(activeId === "multi-search" ||
               activeId === "above-average-subquery" ||
-              activeId === "deadlines-and-unassigned") && (
+              activeId === "subtasks-hierarchy") && (
               <div className="space-y-1">
-                <Label className="text-[11px]">Приоритет</Label>
-                <Select value={priority} onValueChange={setPriority}>
-                  <SelectTrigger className="h-8 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
+                <Label className="text-[11px]">Статус</Label>
+                <Select value={statusId} onValueChange={setStatusId}>
+                  <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">Всички</SelectItem>
-                    <SelectItem value="critical">critical</SelectItem>
-                    <SelectItem value="high">high</SelectItem>
-                    <SelectItem value="medium">medium</SelectItem>
-                    <SelectItem value="low">low</SelectItem>
+                    <SelectItem value="all">Всички статуси</SelectItem>
+                    {statuses.map((s) => (
+                      <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -419,15 +398,11 @@ export function ReportsView({ projects, statuses, users, tags }: ReportsViewProp
                 <div className="space-y-1">
                   <Label className="text-[11px]">Назначен потребител</Label>
                   <Select value={userId} onValueChange={setUserId}>
-                    <SelectTrigger className="h-8 text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
+                    <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">Всички потребители</SelectItem>
                       {users.map((u) => (
-                        <SelectItem key={u.id} value={String(u.id)}>
-                          {u.full_name}
-                        </SelectItem>
+                        <SelectItem key={u.id} value={String(u.id)}>{u.full_name}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
@@ -435,15 +410,11 @@ export function ReportsView({ projects, statuses, users, tags }: ReportsViewProp
                 <div className="space-y-1">
                   <Label className="text-[11px]">Таг</Label>
                   <Select value={tagId} onValueChange={setTagId}>
-                    <SelectTrigger className="h-8 text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
+                    <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">Всички тагове</SelectItem>
                       {tags.map((tg) => (
-                        <SelectItem key={tg.id} value={String(tg.id)}>
-                          {tg.name}
-                        </SelectItem>
+                        <SelectItem key={tg.id} value={String(tg.id)}>{tg.name}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
@@ -451,7 +422,7 @@ export function ReportsView({ projects, statuses, users, tags }: ReportsViewProp
               </>
             )}
 
-            {activeId === "range-dates-hours" && (
+            {activeId === "range-dates" && (
               <>
                 <div className="space-y-1">
                   <Label className="text-[11px]">Краен срок ОТ</Label>
@@ -462,17 +433,17 @@ export function ReportsView({ projects, statuses, users, tags }: ReportsViewProp
                   <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="h-8 text-xs" />
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-[11px]">Мин. часове</Label>
-                  <Input type="number" min={0} step="0.5" value={minHours} onChange={(e) => setMinHours(e.target.value)} placeholder="0" className="h-8 text-xs" />
+                  <Label className="text-[11px]">Създадена ОТ</Label>
+                  <Input type="date" value={createdFrom} onChange={(e) => setCreatedFrom(e.target.value)} className="h-8 text-xs" />
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-[11px]">Макс. часове</Label>
-                  <Input type="number" min={0} step="0.5" value={maxHours} onChange={(e) => setMaxHours(e.target.value)} placeholder="1000" className="h-8 text-xs" />
+                  <Label className="text-[11px]">Създадена ДО</Label>
+                  <Input type="date" value={createdTo} onChange={(e) => setCreatedTo(e.target.value)} className="h-8 text-xs" />
                 </div>
               </>
             )}
 
-            {activeId === "project-summary-groupby" && (
+            {(activeId === "project-summary-groupby" || activeId === "user-workload-groupby") && (
               <div className="space-y-1">
                 <Label className="text-[11px]">Мин. задачи (HAVING)</Label>
                 <Input type="number" min={0} value={minTasks} onChange={(e) => setMinTasks(e.target.value)} className="h-8 text-xs" />
@@ -484,9 +455,7 @@ export function ReportsView({ projects, statuses, users, tags }: ReportsViewProp
                 <div className="space-y-1">
                   <Label className="text-[11px]">Роля</Label>
                   <Select value={role} onValueChange={setRole}>
-                    <SelectTrigger className="h-8 text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
+                    <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">Всички роли</SelectItem>
                       <SelectItem value="admin">admin</SelectItem>
@@ -496,10 +465,6 @@ export function ReportsView({ projects, statuses, users, tags }: ReportsViewProp
                       <SelectItem value="qa">qa</SelectItem>
                     </SelectContent>
                   </Select>
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-[11px]">Мин. разпределени ч. (HAVING)</Label>
-                  <Input type="number" min={0} value={minHours} onChange={(e) => setMinHours(e.target.value)} placeholder="0" className="h-8 text-xs" />
                 </div>
                 <label className="flex items-center gap-2 text-xs pt-5 cursor-pointer">
                   <input type="checkbox" checked={onlyActive} onChange={(e) => setOnlyActive(e.target.checked)} />
@@ -526,9 +491,7 @@ export function ReportsView({ projects, statuses, users, tags }: ReportsViewProp
                 <div className="space-y-1">
                   <Label className="text-[11px]">Тип ресурс</Label>
                   <Select value={resourceType} onValueChange={setResourceType}>
-                    <SelectTrigger className="h-8 text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
+                    <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">Всички типове</SelectItem>
                       <SelectItem value="document">document</SelectItem>
@@ -550,6 +513,42 @@ export function ReportsView({ projects, statuses, users, tags }: ReportsViewProp
               </>
             )}
 
+            {activeId === "tags-budget-groupby" && (
+              <>
+                <div className="space-y-1">
+                  <Label className="text-[11px]">Таг</Label>
+                  <Select value={tagId} onValueChange={setTagId}>
+                    <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Всички тагове</SelectItem>
+                      {tags.map((tg) => (
+                        <SelectItem key={tg.id} value={String(tg.id)}>
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className="h-2 w-2 rounded-full"
+                              style={{ backgroundColor: tg.color }}
+                            />
+                            <span>{tg.name}</span>
+                          </div>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[11px]">Мин. общ бюджет (€)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    step="100"
+                    value={minBudget}
+                    onChange={(e) => setMinBudget(e.target.value)}
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+              </>
+            )}
+
             {(activeId === "multi-search" || activeId === "project-summary-groupby") && (
               <label className="flex items-center gap-2 text-xs pt-5 cursor-pointer">
                 <input
@@ -561,19 +560,15 @@ export function ReportsView({ projects, statuses, users, tags }: ReportsViewProp
               </label>
             )}
 
-            {/* Sort controls (for EVERY report) */}
+            {/* Sort controls */}
             <div className="space-y-1">
               <Label className="text-[11px]">Сортиране по</Label>
               <div className="flex gap-1.5">
                 <Select value={sortBy} onValueChange={setSortBy}>
-                  <SelectTrigger className="h-8 text-xs flex-1">
-                    <SelectValue />
-                  </SelectTrigger>
+                  <SelectTrigger className="h-8 text-xs flex-1"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {activeDef.sortOptions.map((opt) => (
-                      <SelectItem key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </SelectItem>
+                      <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -583,7 +578,6 @@ export function ReportsView({ projects, statuses, users, tags }: ReportsViewProp
                   size="sm"
                   className="h-8 px-2 text-[11px] font-mono gap-1"
                   onClick={() => setSortDir((d) => (d === "ASC" ? "DESC" : "ASC"))}
-                  title="Посока на сортиране"
                 >
                   <ArrowUpDown className="h-3 w-3" />
                   {sortDir}
@@ -593,11 +587,10 @@ export function ReportsView({ projects, statuses, users, tags }: ReportsViewProp
           </div>
         </div>
 
-        {/* Live SQL Preview */}
         {showSql && result && (
           <div className="rounded-xl border bg-slate-950 text-slate-100 p-3.5 space-y-2 text-xs">
             <div className="flex items-center justify-between text-[11px] text-slate-400">
-              <span>Изпълнена параметризирана SQL заявка (без SELECT *):</span>
+              <span>Изпълнена SQL заявка:</span>
               <span className="font-mono">Редове: {result.rowCount}</span>
             </div>
             <pre className="overflow-x-auto font-mono text-[11px] leading-relaxed text-emerald-300">
@@ -616,7 +609,6 @@ export function ReportsView({ projects, statuses, users, tags }: ReportsViewProp
           </div>
         )}
 
-        {/* Results Table */}
         <div className="rounded-2xl border bg-card overflow-hidden shadow-xs">
           <div className="overflow-x-auto">
             {result && result.rows.length > 0 ? (
