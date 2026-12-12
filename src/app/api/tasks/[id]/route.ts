@@ -47,10 +47,7 @@ export async function PATCH(
       return NextResponse.json({ error: "Невалидно ID на задача" }, { status: 400 });
     }
 
-    const canEditByRole = ["admin", "team_lead", "developer", "qa_engineer"].includes(
-      auth.user.role_code
-    );
-    if (!canEditByRole) {
+    if (!auth.user.can_edit_tasks) {
       const assigned = await isUserAssignedToTask(id, auth.user.id);
       if (!assigned) {
         return NextResponse.json(

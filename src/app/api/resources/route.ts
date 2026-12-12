@@ -10,10 +10,7 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const taskId = Number(body.task_id);
-    const canEditByRole = ["admin", "team_lead", "developer", "qa_engineer"].includes(
-      auth.user.role_code
-    );
-    if (!canEditByRole) {
+    if (!auth.user.can_edit_tasks) {
       const assigned = Number.isInteger(taskId) && (await isUserAssignedToTask(taskId, auth.user.id));
       if (!assigned) {
         return NextResponse.json(

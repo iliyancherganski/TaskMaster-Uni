@@ -55,6 +55,7 @@ interface SidebarProps {
   onSectionChange: (section: AppSection) => void;
   canManageProjects: boolean;
   canAccessAdmin: boolean;
+  canViewReports: boolean;
   onSelectUser: (userId: number) => void;
 }
 
@@ -76,6 +77,7 @@ export function Sidebar({
   onSectionChange,
   canManageProjects,
   canAccessAdmin,
+  canViewReports,
   onSelectUser,
 }: SidebarProps) {
   const [collapsed, setCollapsed] = useState(false);
@@ -121,7 +123,7 @@ psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql`;
       iconColor: "text-emerald-500",
       badge: "9",
       badgeClass: "bg-emerald-500/15 text-emerald-600",
-      visible: true,
+      visible: canViewReports,
     },
     {
       id: "admin",

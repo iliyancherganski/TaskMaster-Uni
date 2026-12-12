@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -34,6 +34,8 @@ import {
   Save,
   User as UserIcon,
   BarChart3,
+  Camera,
+  Trash2,
 } from "lucide-react";
 
 interface UserProfileModalProps {
@@ -55,7 +57,7 @@ export function UserProfileModal({
   skills,
   onSaved,
 }: UserProfileModalProps) {
-  const isAdmin = currentUser.role_code === "admin";
+  const isAdmin = Boolean(currentUser.can_manage_users);
   const isSelf = Boolean(user && user.id === currentUser.id);
   const canEdit = isAdmin || isSelf;
 
@@ -68,8 +70,11 @@ export function UserProfileModal({
   const [selectedSkillIds, setSelectedSkillIds] = useState<number[]>([]);
 
   const [isSaving, setIsSaving] = useState(false);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
 
   // Статистика по задачи чрез съхранена процедура sp_get_user_task_metrics (OUT параметри)
   const [metricsRoleFilter, setMetricsRoleFilter] = useState("all");
@@ -89,6 +94,7 @@ export function UserProfileModal({
     setPhone(user.phone || "");
     setRoleId(String(user.role_id));
     setIsActive(Boolean(user.is_active));
+    setAvatarUrl(user.avatar_url || null);
     setSelectedSkillIds((user.skills || []).map((s) => s.id));
     setMetricsRoleFilter("all");
     setError(null);
@@ -128,6 +134,42 @@ export function UserProfileModal({
     setSelectedSkillIds((prev) =>
       prev.includes(skillId) ? prev.filter((id) => id !== skillId) : [...prev, skillId]
     );
+  };
+
+  const handleAvatarUpload = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0 || !canEdit) return;
+    const file = fileList[0];
+    setIsUploadingAvatar(true);
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      const updated = await api.uploadUserAvatar(user.id, file);
+      setAvatarUrl(updated.avatar_url || null);
+      await onSaved(updated);
+      setSuccessMsg("Профилната снимка е обновена.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Грешка при качване на снимка");
+    } finally {
+      setIsUploadingAvatar(false);
+      if (avatarInputRef.current) avatarInputRef.current.value = "";
+    }
+  };
+
+  const handleAvatarRemove = async () => {
+    if (!canEdit || !avatarUrl) return;
+    setIsUploadingAvatar(true);
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      const updated = await api.deleteUserAvatar(user.id);
+      setAvatarUrl(null);
+      await onSaved(updated);
+      setSuccessMsg("Профилната снимка е премахната.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Грешка при премахване на снимка");
+    } finally {
+      setIsUploadingAvatar(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -181,13 +223,40 @@ export function UserProfileModal({
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <div className="flex items-center gap-3">
-            <Avatar className="h-12 w-12 ring-2 ring-border">
-              {user.avatar_url && <AvatarImage src={user.avatar_url} />}
-              <AvatarFallback className="text-sm font-bold bg-slate-200 text-slate-700">
-                {getInitials(user.full_name)}
-              </AvatarFallback>
-            </Avatar>
-            <div className="min-w-0">
+            <div className="relative group/avatar shrink-0">
+              <Avatar className="h-14 w-14 ring-2 ring-border">
+                {avatarUrl && <AvatarImage src={avatarUrl} alt={user.full_name} />}
+                <AvatarFallback className="text-sm font-bold bg-slate-200 text-slate-700">
+                  {getInitials(user.full_name)}
+                </AvatarFallback>
+              </Avatar>
+
+              {canEdit && (
+                <>
+                  <input
+                    ref={avatarInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => void handleAvatarUpload(e.target.files)}
+                  />
+                  <button
+                    type="button"
+                    disabled={isUploadingAvatar}
+                    onClick={() => avatarInputRef.current?.click()}
+                    title="Качи нова профилна снимка"
+                    className="absolute inset-0 rounded-full bg-black/50 text-white flex items-center justify-center opacity-0 group-hover/avatar:opacity-100 transition-opacity cursor-pointer disabled:opacity-100"
+                  >
+                    {isUploadingAvatar ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Camera className="h-4 w-4" />
+                    )}
+                  </button>
+                </>
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
               <DialogTitle className="flex items-center gap-2 text-base">
                 <span className="truncate">{user.full_name}</span>
                 {isSelf && (
@@ -196,7 +265,7 @@ export function UserProfileModal({
                   </span>
                 )}
               </DialogTitle>
-              <DialogDescription className="flex items-center gap-2 mt-0.5 text-xs">
+              <DialogDescription className="flex flex-wrap items-center gap-2 mt-0.5 text-xs">
                 <span className="inline-flex items-center gap-1 font-medium text-primary">
                   <Shield className="h-3 w-3" />
                   {user.role_name}
@@ -212,6 +281,29 @@ export function UserProfileModal({
                   </span>
                 )}
               </DialogDescription>
+              {canEdit && (
+                <div className="flex items-center gap-2 mt-1.5">
+                  <button
+                    type="button"
+                    disabled={isUploadingAvatar}
+                    onClick={() => avatarInputRef.current?.click()}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline cursor-pointer disabled:opacity-50"
+                  >
+                    <Camera className="h-3 w-3" />
+                    {avatarUrl ? "Смени снимка" : "Добави снимка"}
+                  </button>
+                  {avatarUrl && (
+                    <button
+                      type="button"
+                      disabled={isUploadingAvatar}
+                      onClick={() => void handleAvatarRemove()}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-destructive cursor-pointer disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3 w-3" /> Премахни
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </DialogHeader>

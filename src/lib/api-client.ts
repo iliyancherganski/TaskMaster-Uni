@@ -7,6 +7,7 @@ import {
   BoardPayload,
   Project,
   ReportResponse,
+  ResourceAlign,
   ResourceType,
   ResourceWithFiles,
   Role,
@@ -134,6 +135,22 @@ export const api = {
     }
   ) => apiFetch<User>(`/api/users/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteUser: (id: number) => apiFetch<{ deleted: boolean }>(`/api/users/${id}`, { method: "DELETE" }),
+  uploadUserAvatar: async (id: number, file: File): Promise<User> => {
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await fetch(`/api/users/${id}/avatar`, {
+      method: "POST",
+      body: fd,
+      cache: "no-store",
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data?.error || `HTTP ${res.status}`);
+    }
+    return data as User;
+  },
+  deleteUserAvatar: (id: number) =>
+    apiFetch<User>(`/api/users/${id}/avatar`, { method: "DELETE" }),
   getUserMetrics: (id: number, assignmentRole?: string) => {
     const qs =
       assignmentRole && assignmentRole !== "all"
@@ -149,11 +166,28 @@ export const api = {
     }>(`/api/users/${id}/metrics${qs}`);
   },
 
-  // Roles CRUD (Administrator only)
-  createRole: (body: { code: string; name: string; description?: string | null }) =>
-    apiFetch<Role>("/api/roles", { method: "POST", body: JSON.stringify(body) }),
-  updateRole: (id: number, body: { code?: string; name?: string; description?: string | null }) =>
-    apiFetch<Role>(`/api/roles/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  // Roles CRUD (Administrator / can_manage_users)
+  createRole: (body: {
+    code: string;
+    name: string;
+    description?: string | null;
+    can_manage_users?: boolean;
+    can_manage_projects?: boolean;
+    can_edit_tasks?: boolean;
+    can_view_reports?: boolean;
+  }) => apiFetch<Role>("/api/roles", { method: "POST", body: JSON.stringify(body) }),
+  updateRole: (
+    id: number,
+    body: {
+      code?: string;
+      name?: string;
+      description?: string | null;
+      can_manage_users?: boolean;
+      can_manage_projects?: boolean;
+      can_edit_tasks?: boolean;
+      can_view_reports?: boolean;
+    }
+  ) => apiFetch<Role>(`/api/roles/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteRole: (id: number) => apiFetch<{ deleted: boolean }>(`/api/roles/${id}`, { method: "DELETE" }),
 
   // Skills CRUD
@@ -258,7 +292,12 @@ export const api = {
   },
   updateResource: (
     id: number,
-    body: { name?: string; description?: string | null; display_width_pct?: number }
+    body: {
+      name?: string;
+      description?: string | null;
+      display_width_pct?: number;
+      display_align?: ResourceAlign;
+    }
   ) =>
     apiFetch<{ updated: boolean }>(`/api/resources/${id}`, {
       method: "PATCH",

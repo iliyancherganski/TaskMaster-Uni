@@ -24,8 +24,19 @@ export async function POST(req: NextRequest) {
     }
 
     // Новорегистрираните акаунти получават роля 'developer' по подразбиране
-    const roleRes = await sqlQuery<{ id: number; code: RoleCode; name: string }>(
-      `SELECT id, code, name FROM roles WHERE code = 'developer' LIMIT 1`
+    const roleRes = await sqlQuery<{
+      id: number;
+      code: RoleCode;
+      name: string;
+      can_manage_users: boolean;
+      can_manage_projects: boolean;
+      can_edit_tasks: boolean;
+      can_view_reports: boolean;
+    }>(
+      `SELECT id, code, name, can_manage_users, can_manage_projects, can_edit_tasks, can_view_reports
+         FROM roles
+        WHERE code = 'developer'
+        LIMIT 1`
     );
     const defaultRole = roleRes.rows[0];
     if (!defaultRole) {
@@ -79,6 +90,10 @@ export async function POST(req: NextRequest) {
           full_name: `${newUser.first_name} ${newUser.last_name}`,
           role_code: defaultRole.code,
           role_name: defaultRole.name,
+          can_manage_users: defaultRole.can_manage_users,
+          can_manage_projects: defaultRole.can_manage_projects,
+          can_edit_tasks: defaultRole.can_edit_tasks,
+          can_view_reports: defaultRole.can_view_reports,
           skills: skillsRes.rows,
         },
       },

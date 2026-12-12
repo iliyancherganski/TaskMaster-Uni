@@ -6,13 +6,16 @@
 
 BEGIN;
 
--- 1. Роли (IDs: 1..5)
-INSERT INTO roles (code, name, description) VALUES
-    ('admin',       'Administrator', 'Пълни права: потребители, роли, проекти, статуси, задачи, процедури и справки'),
-    ('team_lead',   'Team Lead',     'Управление на проекти, статуси, задачи, тагове, архив, справки и процедури'),
-    ('developer',   'Developer',     'Създаване, редакция и местене на задачи, прикачване на файлове и справки'),
-    ('qa_engineer', 'QA Engineer',   'Тестване, редакция и промяна на статуси на задачи и достъп до справки'),
-    ('viewer',      'Viewer',        'Само преглед на таблото и справките (без права за промени)');
+-- 1. Роли и динамични права (IDs: 1..5)
+INSERT INTO roles (
+    code, name, description,
+    can_manage_users, can_manage_projects, can_edit_tasks, can_view_reports
+) VALUES
+    ('admin',       'Administrator', 'Пълни права: потребители, роли, проекти, статуси, задачи и справки', TRUE,  TRUE,  TRUE,  TRUE),
+    ('team_lead',   'Team Lead',     'Управление на проекти, статуси, задачи, тагове, умения и справки',  FALSE, TRUE,  TRUE,  TRUE),
+    ('developer',   'Developer',     'Създаване, редакция и местене на задачи, прикачване на файлове и справки', FALSE, FALSE, TRUE,  TRUE),
+    ('qa_engineer', 'QA Engineer',   'Тестване, редакция и промяна на статуси на задачи и достъп до справки',    FALSE, FALSE, TRUE,  TRUE),
+    ('viewer',      'Viewer',        'Преглед на таблото и справките; редакция само на назначени задачи',        FALSE, FALSE, FALSE, TRUE);
 
 -- 2. Умения / Skills (IDs: 1..6)
 INSERT INTO skills (name, color) VALUES

@@ -21,10 +21,7 @@ export async function PATCH(
     if (!Number.isInteger(id)) {
       return NextResponse.json({ error: "Невалидно ID на ресурс" }, { status: 400 });
     }
-    const canEditByRole = ["admin", "team_lead", "developer", "qa_engineer"].includes(
-      auth.user.role_code
-    );
-    if (!canEditByRole) {
+    if (!auth.user.can_edit_tasks) {
       const taskId = await getResourceTaskId(id);
       const assigned = taskId !== null && (await isUserAssignedToTask(taskId, auth.user.id));
       if (!assigned) {
@@ -40,6 +37,7 @@ export async function PATCH(
       description: body.description,
       display_width_pct:
         body.display_width_pct !== undefined ? Number(body.display_width_pct) : undefined,
+      display_align: body.display_align,
     });
     return NextResponse.json({ updated: true });
   } catch (err: unknown) {
@@ -62,10 +60,7 @@ export async function DELETE(
     if (!Number.isInteger(id)) {
       return NextResponse.json({ error: "Невалидно ID на ресурс" }, { status: 400 });
     }
-    const canEditByRole = ["admin", "team_lead", "developer", "qa_engineer"].includes(
-      auth.user.role_code
-    );
-    if (!canEditByRole) {
+    if (!auth.user.can_edit_tasks) {
       const taskId = await getResourceTaskId(id);
       const assigned = taskId !== null && (await isUserAssignedToTask(taskId, auth.user.id));
       if (!assigned) {

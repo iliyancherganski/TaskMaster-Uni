@@ -85,12 +85,12 @@ export default function TaskMasterUniPage() {
     return users.find((u) => u.id === selectedProfileUserId) || null;
   }, [selectedProfileUserId, users, currentUser]);
 
-  // RBAC permissions derived from currentUser.role_code
-  const roleCode = currentUser?.role_code || "viewer";
-  const canManageUsers = roleCode === "admin";
-  const canManageProjects = roleCode === "admin" || roleCode === "team_lead";
-  const canAccessAdmin = roleCode === "admin" || roleCode === "team_lead";
-  const canEditTasks = roleCode !== "viewer";
+  // Динамични RBAC права директно от таблица roles в PostgreSQL
+  const canManageUsers = Boolean(currentUser?.can_manage_users);
+  const canManageProjects = Boolean(currentUser?.can_manage_projects);
+  const canAccessAdmin = canManageUsers || canManageProjects;
+  const canEditTasks = Boolean(currentUser?.can_edit_tasks);
+  const canViewReports = Boolean(currentUser?.can_view_reports);
 
   // Check active session on mount
   useEffect(() => {
@@ -339,6 +339,7 @@ export default function TaskMasterUniPage() {
         onSectionChange={setCurrentSection}
         canManageProjects={canManageProjects}
         canAccessAdmin={canAccessAdmin}
+        canViewReports={canViewReports}
         onSelectUser={(userId) => setSelectedProfileUserId(userId)}
       />
 
@@ -478,7 +479,7 @@ psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql`}
               </>
             )}
 
-            {currentSection === "reports" && (
+            {currentSection === "reports" && canViewReports && (
               <ReportsView
                 projects={projects}
                 statuses={statuses}

@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createRole, listRoles } from "@/lib/db/queries";
-import { requireRoles } from "@/lib/auth/session";
+import { requirePermission } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const auth = await requireRoles();
+  const auth = await requirePermission();
   if (auth.errorResponse) return auth.errorResponse;
 
   try {
@@ -20,7 +20,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = await requireRoles(["admin"]);
+  const auth = await requirePermission("can_manage_users");
   if (auth.errorResponse) return auth.errorResponse;
 
   try {
@@ -29,6 +29,10 @@ export async function POST(req: NextRequest) {
       code: String(body.code || ""),
       name: String(body.name || ""),
       description: body.description ?? null,
+      can_manage_users: Boolean(body.can_manage_users),
+      can_manage_projects: Boolean(body.can_manage_projects),
+      can_edit_tasks: Boolean(body.can_edit_tasks),
+      can_view_reports: body.can_view_reports !== undefined ? Boolean(body.can_view_reports) : true,
     });
     return NextResponse.json(created, { status: 201 });
   } catch (err: unknown) {

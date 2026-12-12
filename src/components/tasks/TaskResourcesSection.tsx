@@ -13,12 +13,15 @@ import {
   Maximize2,
   ExternalLink,
   Loader2,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ResourceType, ResourceWithFiles } from "@/types/database.types";
+import { ResourceAlign, ResourceType, ResourceWithFiles } from "@/types/database.types";
 import { api } from "@/lib/api-client";
 
 interface TaskResourcesSectionProps {
@@ -148,6 +151,37 @@ export function TaskResourcesSection({
       onError(err instanceof Error ? err.message : "Грешка при запис на ширината");
     }
   };
+
+  const handleCycleAlign = async (resourceId: number, currentAlign?: ResourceAlign) => {
+    const order: ResourceAlign[] = ["left", "center", "right"];
+    const idx = order.indexOf(currentAlign || "left");
+    const nextAlign = order[(idx + 1) % order.length];
+
+    onResourcesChange((prev) =>
+      prev.map((r) => (r.id === resourceId ? { ...r, display_align: nextAlign } : r))
+    );
+
+    try {
+      await api.updateResource(resourceId, { display_align: nextAlign });
+    } catch (err: unknown) {
+      onError(err instanceof Error ? err.message : "Грешка при запис на позицията");
+    }
+  };
+
+  const getAlignClass = (align?: ResourceAlign) =>
+    align === "center" ? "items-center" : align === "right" ? "items-end" : "items-start";
+
+  const getAlignLabel = (align?: ResourceAlign) =>
+    align === "center" ? "Център" : align === "right" ? "Дясно" : "Ляво";
+
+  const renderAlignIcon = (align?: ResourceAlign) =>
+    align === "center" ? (
+      <AlignCenter className="h-3.5 w-3.5" />
+    ) : align === "right" ? (
+      <AlignRight className="h-3.5 w-3.5" />
+    ) : (
+      <AlignLeft className="h-3.5 w-3.5" />
+    );
 
   const visibleResources =
     filterCategory === "all"
@@ -349,10 +383,11 @@ export function TaskResourcesSection({
             const widthPct = r.display_width_pct ?? 100;
             const draftVal = widthDrafts[r.id] ?? String(widthPct);
 
-            // 1. IMAGE PREVIEW WITH FLOATING RESIZE TOOLBAR
+            // 1. IMAGE PREVIEW WITH FLOATING RESIZE & ALIGN TOOLBAR
             if (r.resource_type === "image" && primaryFile) {
+              const align = r.display_align || "left";
               return (
-                <div key={r.id} className="space-y-1.5">
+                <div key={r.id} className={`flex flex-col ${getAlignClass(align)} space-y-1.5`}>
                   <div
                     style={{ width: `${Math.max(10, widthPct)}%` }}
                     className="relative group/media max-w-full transition-all duration-150"
@@ -363,7 +398,7 @@ export function TaskResourcesSection({
                       className="w-full rounded-xl border border-border/80 bg-background object-contain shadow-xs"
                     />
 
-                    {/* Floating top-right glass toolbar (както на референтната снимка) */}
+                    {/* Floating top-right glass toolbar (ширина + подравняване + увеличение + изтриване) */}
                     <div className="absolute top-2.5 right-2.5 flex items-center gap-1 rounded-lg bg-white/90 backdrop-blur-md border border-slate-200/90 shadow-md px-2 py-1 opacity-95 group-hover/media:opacity-100 transition-opacity">
                       {canEdit && (
                         <>
@@ -409,6 +444,17 @@ export function TaskResourcesSection({
                           ))}
 
                           <span className="h-4 w-px bg-slate-200 mx-0.5" />
+
+                          <button
+                            type="button"
+                            onClick={() => void handleCycleAlign(r.id, align)}
+                            className="h-6 w-6 inline-flex items-center justify-center rounded text-slate-600 hover:bg-slate-100 hover:text-primary cursor-pointer"
+                            title={`Подравняване: ${getAlignLabel(align)} (кликни за смяна)`}
+                          >
+                            {renderAlignIcon(align)}
+                          </button>
+
+                          <span className="h-4 w-px bg-slate-200 mx-0.5" />
                         </>
                       )}
 
@@ -437,7 +483,10 @@ export function TaskResourcesSection({
                   </div>
 
                   {/* Optional Title & Description */}
-                  <div className="flex items-center justify-between gap-2 px-1 text-xs">
+                  <div
+                    style={{ width: `${Math.max(10, widthPct)}%` }}
+                    className="flex items-center justify-between gap-2 px-1 text-xs max-w-full"
+                  >
                     <div className="min-w-0">
                       <span className="font-semibold text-foreground">{r.name}</span>
                       {r.description && (
@@ -454,10 +503,11 @@ export function TaskResourcesSection({
               );
             }
 
-            // 2. VIDEO PLAYER WITH RESIZE TOOLBAR
+            // 2. VIDEO PLAYER WITH RESIZE & ALIGN TOOLBAR
             if (r.resource_type === "video" && primaryFile) {
+              const align = r.display_align || "left";
               return (
-                <div key={r.id} className="space-y-1.5">
+                <div key={r.id} className={`flex flex-col ${getAlignClass(align)} space-y-1.5`}>
                   <div
                     style={{ width: `${Math.max(20, widthPct)}%` }}
                     className="relative group/media max-w-full transition-all duration-150"
@@ -485,6 +535,15 @@ export function TaskResourcesSection({
                             </button>
                           ))}
                           <span className="h-4 w-px bg-slate-200 mx-0.5" />
+                          <button
+                            type="button"
+                            onClick={() => void handleCycleAlign(r.id, align)}
+                            className="h-6 w-6 inline-flex items-center justify-center rounded text-slate-600 hover:bg-slate-100 hover:text-primary cursor-pointer"
+                            title={`Подравняване: ${getAlignLabel(align)} (кликни за смяна)`}
+                          >
+                            {renderAlignIcon(align)}
+                          </button>
+                          <span className="h-4 w-px bg-slate-200 mx-0.5" />
                         </>
                       )}
                       <a
@@ -508,7 +567,10 @@ export function TaskResourcesSection({
                       )}
                     </div>
                   </div>
-                  <div className="px-1 text-xs">
+                  <div
+                    style={{ width: `${Math.max(20, widthPct)}%` }}
+                    className="px-1 text-xs max-w-full"
+                  >
                     <span className="font-semibold text-foreground">{r.name}</span>
                     {r.description && (
                       <p className="text-[11px] text-muted-foreground">{r.description}</p>

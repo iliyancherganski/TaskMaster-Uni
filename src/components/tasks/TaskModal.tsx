@@ -64,9 +64,13 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Crown,
+  Eye,
   FolderKanban,
+  Pencil,
   Search,
   UploadCloud,
+  Wrench,
   X,
 } from "lucide-react";
 
@@ -120,8 +124,7 @@ export function TaskModal({
   const canEditThisTask = !isExisting
     ? canEditTasks
     : canEditTasks || isAssignedToCurrentUser;
-  const canHardDelete =
-    currentUser.role_code === "admin" || currentUser.role_code === "team_lead";
+  const canHardDelete = Boolean(currentUser.can_manage_projects);
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -181,7 +184,24 @@ export function TaskModal({
   // Upload / Drag-and-drop state for resources
   const [isUploadingResource, setIsUploadingResource] = useState(false);
   const [isModalDragging, setIsModalDragging] = useState(false);
+  const [isEditingDesc, setIsEditingDesc] = useState(false);
   const dragDepthRef = React.useRef(0);
+  const titleRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const descRef = React.useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    const el = titleRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [title, isOpen]);
+
+  useEffect(() => {
+    const el = descRef.current;
+    if (!el || !isEditingDesc) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [description, isEditingDesc, isOpen]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -213,6 +233,7 @@ export function TaskModal({
     setFilteredUsers(users);
 
     if (task) {
+      setIsEditingDesc(false);
       setTitle(task.title);
       setDescription(task.description || "");
       setProjectId(String(task.project_id));
@@ -228,6 +249,7 @@ export function TaskModal({
       );
       setResources(task.resources || []);
     } else {
+      setIsEditingDesc(true);
       const parentObj = defaultParentTaskId
         ? allTasks.find((t) => t.id === defaultParentTaskId)
         : undefined;
@@ -355,8 +377,8 @@ export function TaskModal({
     }
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const performSave = async (closeAfter: boolean) => {
+    if (!canEditThisTask || isSubmitting) return;
     if (title.trim().length < 2) {
       setError("Заглавието трябва да съдържа поне 2 символа.");
       return;
@@ -380,19 +402,34 @@ export function TaskModal({
 
       if (isExisting && task) {
         const res = await api.updateTask(task.id, payload);
-        setFeedback(res.action_result);
+        await onRefresh();
+        if (closeAfter) {
+          onClose();
+        } else {
+          setIsEditingDesc(false);
+          setFeedback(res.action_result || "Промените са запазени.");
+          setTimeout(() => setFeedback(null), 2500);
+        }
       } else {
         const res = await api.createTask(payload);
-        setFeedback(res.action_result);
+        await onRefresh();
+        if (closeAfter) {
+          onClose();
+        } else if (res.task_id) {
+          setIsEditingDesc(false);
+          onNavigateToTaskById(res.task_id);
+        }
       }
-
-      await onRefresh();
-      onClose();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Грешка при запис на задачата");
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await performSave(true);
   };
 
   const handleArchiveOrDelete = async (hardDelete: boolean) => {
@@ -430,10 +467,31 @@ export function TaskModal({
     };
   }, [isModalDragging]);
 
+  const currentStatusObj = React.useMemo(
+    () => statuses.find((s) => String(s.id) === statusId) || null,
+    [statuses, statusId]
+  );
+
+  const isDueDateOverdue = React.useMemo(() => {
+    if (!dueDate || currentStatusObj?.is_done) return false;
+    return new Date(`${dueDate.slice(0, 10)}T23:59:59`).getTime() < Date.now();
+  }, [dueDate, currentStatusObj?.is_done]);
+
+  const selectedTagsList = React.useMemo(
+    () => sortedTags.filter((tg) => selectedTagIds.includes(tg.id)),
+    [sortedTags, selectedTagIds]
+  );
+
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && !isSubmitting && onClose()}>
       <DialogContent
         className="w-[95vw] sm:w-[85vw] lg:w-[75vw] max-w-none max-h-[90vh] p-0 overflow-hidden"
+        onKeyDown={(e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+            e.preventDefault();
+            void performSave(false);
+          }
+        }}
         onDragEnter={(e) => {
           if (!isExisting || !task || !canEditThisTask) return;
           if (!e.dataTransfer.types.includes("Files")) return;
@@ -471,14 +529,47 @@ export function TaskModal({
         )}
         <div className="max-h-[90vh] overflow-y-auto p-6">
         <form onSubmit={handleSave} className="space-y-4">
-          {/* Breadcrumb Path Bar: Проект / Родител / ... / Текуща задача */}
+          {/* Breadcrumb Path Bar: Проект (+ Edit бутон за смяна на проект) / Родител / ... / Текуща задача */}
           <nav
             aria-label="Път на задачата"
             className="flex flex-wrap items-center gap-1 rounded-xl border border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground pr-10"
           >
-            <span className="inline-flex items-center gap-1.5 font-medium text-foreground/80">
+            <span className="inline-flex items-center gap-1 font-medium text-foreground/85">
               <FolderKanban className="h-3.5 w-3.5 text-primary shrink-0" />
               <span>{currentProjectObj?.name || "Проект"}</span>
+              {canEditThisTask && !parentTaskObj && (
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      title="Смени проекта"
+                      className="inline-flex h-5 w-5 items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-primary transition-colors cursor-pointer"
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent align="start" className="w-60 p-1.5">
+                    <div className="max-h-56 overflow-y-auto space-y-0.5">
+                      {activeProjects.map((p) => {
+                        const active = String(p.id) === projectId;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => setProjectId(String(p.id))}
+                            className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-xs transition-colors cursor-pointer ${
+                              active ? "bg-primary/10 font-semibold" : "hover:bg-muted/60"
+                            }`}
+                          >
+                            <span className="truncate">{p.name}</span>
+                            {active && <Check className="h-3.5 w-3.5 text-primary shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </PopoverContent>
+                </Popover>
+              )}
             </span>
 
             {breadcrumbAncestors.map((ancestor) => (
@@ -511,26 +602,213 @@ export function TaskModal({
             </span>
           </nav>
 
-          <DialogHeader>
-            <DialogTitle className="flex items-center justify-between gap-2 text-lg font-bold">
-              <span>
-                {isExisting
-                  ? `Редакция на задача #${task?.id}`
-                  : implicitParentTaskId
-                  ? "Нова подзадача"
-                  : "Нова задача"}
-              </span>
+          {/* Title (wrapping onto new lines, never truncated) + Status Pill right next to it */}
+          <DialogHeader className="space-y-2">
+            <DialogTitle className="sr-only">
+              {isExisting
+                ? `Редакция на задача #${task?.id}`
+                : implicitParentTaskId
+                ? "Нова подзадача"
+                : "Нова задача"}
             </DialogTitle>
+
+            <div className="flex items-start gap-2.5">
+              <textarea
+                ref={titleRef}
+                rows={1}
+                value={title}
+                disabled={!canEditThisTask}
+                onChange={(e) => setTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) e.preventDefault();
+                }}
+                placeholder={
+                  implicitParentTaskId
+                    ? "Заглавие на подзадачата..."
+                    : "Заглавие на задачата..."
+                }
+                title="Заглавие на задачата"
+                autoFocus={!isExisting}
+                className="flex-1 min-w-0 resize-none overflow-hidden rounded-md px-2 py-1 -mx-2 text-lg font-bold leading-snug tracking-tight text-foreground border border-transparent bg-transparent hover:border-border/80 focus:outline-none focus:border-primary focus:bg-background transition-colors"
+              />
+
+              {/* Статус точно до заглавието */}
+              <Popover>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    disabled={!canEditThisTask}
+                    title="Статус — кликни за промяна"
+                    className="group/chip mt-1 shrink-0 inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full text-xs font-semibold border transition-all cursor-pointer disabled:cursor-default hover:shadow-2xs"
+                    style={
+                      currentStatusObj
+                        ? {
+                            backgroundColor: `${currentStatusObj.color}14`,
+                            borderColor: `${currentStatusObj.color}45`,
+                            color: currentStatusObj.color,
+                          }
+                        : undefined
+                    }
+                  >
+                    <span
+                      className="h-2 w-2 rounded-full shrink-0"
+                      style={{ backgroundColor: currentStatusObj?.color || "#94a3b8" }}
+                    />
+                    <span>{currentStatusObj?.name || "Статус"}</span>
+                    {canEditThisTask && (
+                      <ChevronDown className="h-3 w-3 opacity-60 group-hover/chip:opacity-100" />
+                    )}
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-48 p-1.5">
+                  <div className="space-y-0.5">
+                    {statuses.map((s) => {
+                      const active = String(s.id) === statusId;
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => setStatusId(String(s.id))}
+                          className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-xs transition-colors cursor-pointer ${
+                            active ? "bg-primary/10 font-semibold" : "hover:bg-muted/60"
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-2 truncate">
+                            <span
+                              className="h-2 w-2 rounded-full shrink-0"
+                              style={{ backgroundColor: s.color }}
+                            />
+                            <span className="truncate">{s.name}</span>
+                          </span>
+                          {active && <Check className="h-3.5 w-3.5 text-primary shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </PopoverContent>
+              </Popover>
+            </div>
+
+            {/* Тагове точно под заглавието */}
+            <div className="flex flex-wrap items-center gap-1.5" title="Тагове">
+              {selectedTagsList.map((tg) => (
+                <span
+                  key={tg.id}
+                  title={`Таг: ${tg.name}`}
+                  className="inline-flex items-center gap-1 h-6 px-2 rounded-full text-[11px] font-semibold border"
+                  style={{
+                    backgroundColor: `${tg.color}16`,
+                    borderColor: `${tg.color}45`,
+                    color: tg.color,
+                  }}
+                >
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ backgroundColor: tg.color }}
+                  />
+                  {tg.name}
+                  {canEditThisTask && (
+                    <button
+                      type="button"
+                      onClick={() => toggleTag(tg.id)}
+                      className="ml-0.5 hover:opacity-70 cursor-pointer"
+                      title="Премахни таг"
+                    >
+                      <X className="h-2.5 w-2.5" />
+                    </button>
+                  )}
+                </span>
+              ))}
+
+              {canEditThisTask && (
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      title="Тагове — добави или редактирай"
+                      className="inline-flex items-center gap-1 h-6 px-2 rounded-full text-[11px] border border-dashed border-border text-muted-foreground hover:text-foreground hover:border-slate-400 hover:bg-muted/40 transition-colors cursor-pointer"
+                    >
+                      <TagIcon className="h-3 w-3" />
+                      {selectedTagsList.length === 0 ? (
+                        <span>Тагове</span>
+                      ) : (
+                        <Plus className="h-3 w-3" />
+                      )}
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent align="start" className="w-72 p-2 space-y-2">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="text-xs font-semibold">Тагове</span>
+                      <button
+                        type="button"
+                        onClick={() => setShowNewTag(!showNewTag)}
+                        className="inline-flex items-center gap-0.5 text-[11px] font-medium text-primary hover:underline cursor-pointer"
+                      >
+                        <Plus className="h-3 w-3" /> Нов таг
+                      </button>
+                    </div>
+
+                    {showNewTag && (
+                      <div className="flex items-center gap-1.5 pb-1">
+                        <Input
+                          placeholder="Име на таг..."
+                          value={newTagName}
+                          onChange={(e) => setNewTagName(e.target.value)}
+                          className="h-7 text-xs"
+                        />
+                        <input
+                          type="color"
+                          value={newTagColor}
+                          onChange={(e) => setNewTagColor(e.target.value)}
+                          className="h-7 w-9 rounded border"
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-7 px-2 text-xs shrink-0"
+                          onClick={handleCreateQuickTag}
+                        >
+                          +
+                        </Button>
+                      </div>
+                    )}
+
+                    <div className="max-h-56 overflow-y-auto space-y-0.5">
+                      {sortedTags.map((tg) => {
+                        const active = selectedTagIds.includes(tg.id);
+                        return (
+                          <button
+                            key={tg.id}
+                            type="button"
+                            onClick={() => toggleTag(tg.id)}
+                            className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md text-xs transition-colors cursor-pointer ${
+                              active ? "bg-primary/10 font-semibold" : "hover:bg-muted/60"
+                            }`}
+                          >
+                            <span className="inline-flex items-center gap-2 min-w-0">
+                              <span
+                                className="h-2.5 w-2.5 rounded-full shrink-0"
+                                style={{ backgroundColor: tg.color }}
+                              />
+                              <span className="truncate">{tg.name}</span>
+                            </span>
+                            {active && <Check className="h-3.5 w-3.5 text-primary shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </PopoverContent>
+                </Popover>
+              )}
+            </div>
           </DialogHeader>
 
-          {/* Implicit Parent Task Indicator (read-only when creating subtask or clickable breadcrumb when editing subtask) */}
+          {/* Implicit Parent Task Indicator (compact) */}
           {implicitParentTaskId && parentTaskObj && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-xs">
-              <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/5 px-2.5 py-1.5 text-xs">
+              <div className="flex items-center gap-1.5 min-w-0">
                 <CornerDownRight className="h-3.5 w-3.5 text-primary shrink-0" />
-                <span className="text-muted-foreground shrink-0">
-                  {isExisting ? "Подзадача на:" : "Създаване на подзадача към:"}
-                </span>
+                <span className="text-muted-foreground shrink-0">Подзадача на:</span>
                 <span className="font-semibold text-foreground truncate">
                   #{parentTaskObj.id} {parentTaskObj.title}
                 </span>
@@ -550,358 +828,321 @@ export function TaskModal({
           )}
 
           {!canEditThisTask && (
-            <div className="rounded-xl bg-amber-50 border border-amber-300/80 px-3 py-2 text-xs text-amber-800">
+            <div className="rounded-lg bg-amber-50 border border-amber-300/80 px-3 py-1.5 text-xs text-amber-800">
               Режим само за преглед — можете да редактирате само задачи, към които сте назначен.
             </div>
           )}
 
           {error && (
-            <div className="rounded-lg bg-destructive/10 border border-destructive/30 p-3 text-xs text-destructive">
+            <div className="rounded-lg bg-destructive/10 border border-destructive/30 p-2.5 text-xs text-destructive">
               {error}
             </div>
           )}
           {feedback && (
-            <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/30 p-3 text-xs text-emerald-600 dark:text-emerald-400">
+            <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/30 p-2.5 text-xs text-emerald-600">
               {feedback}
             </div>
           )}
 
-          {/* Core Fields: Title & Description */}
-          <fieldset disabled={!canEditThisTask} className="space-y-3 disabled:opacity-80">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Заглавие на задачата *</Label>
-              <Input
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Въведете заглавие (минимум 2 символа)..."
-                autoFocus={!isExisting}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Описание</Label>
-              <Textarea
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                rows={3}
-                placeholder="Подробно описание на задачата..."
-                className="text-xs"
-              />
-            </div>
-          </fieldset>
-
-          {/* Left: Assignees | Right: 5 stacked fields (Тагове, Проект, Статус, Бюджет, Краен срок) */}
+          {/* Main 2-column row: Left = Описание | Right = Бюджет + Краен срок (горе) & Служители (отдолу) */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-            {/* Assignees (Left) */}
-            <div className="lg:col-span-7 rounded-xl border p-3.5 space-y-2.5 bg-muted/20">
-              <div className="flex items-center justify-between gap-2">
-                <Label className="text-xs font-semibold flex items-center gap-1.5">
-                  <UsersIcon className="h-3.5 w-3.5 text-primary" />
-                  Назначени потребители ({assignments.length})
-                </Label>
-                {(userSearch || userRoleFilter !== "all" || userSkillFilter !== "all") && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setUserSearch("");
-                      setUserRoleFilter("all");
-                      setUserSkillFilter("all");
-                    }}
-                    className="text-[10px] text-primary hover:underline cursor-pointer"
-                  >
-                    Изчисти филтри
-                  </button>
-                )}
-              </div>
-
-              {/* Филтрация на потребители по име, роля и умение */}
-              {canEditThisTask && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-                  <div className="relative">
-                    <Search className="h-3 w-3 text-muted-foreground absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <Input
-                      value={userSearch}
-                      onChange={(e) => setUserSearch(e.target.value)}
-                      placeholder="Търси по име..."
-                      className="h-7 pl-6 pr-2 text-[11px] bg-background"
-                    />
-                  </div>
-                  <Select value={userRoleFilter} onValueChange={setUserRoleFilter}>
-                    <SelectTrigger className="h-7 text-[11px] bg-background">
-                      <SelectValue placeholder="Всички роли" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all" className="text-xs">Всички роли</SelectItem>
-                      {roles.map((r) => (
-                        <SelectItem key={r.id} value={String(r.id)} className="text-xs">
-                          {r.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Select value={userSkillFilter} onValueChange={setUserSkillFilter}>
-                    <SelectTrigger className="h-7 text-[11px] bg-background">
-                      <SelectValue placeholder="Всички умения" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all" className="text-xs">Всички умения</SelectItem>
-                      {skills.map((sk) => (
-                        <SelectItem key={sk.id} value={String(sk.id)} className="text-xs">
-                          {sk.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
-
-              {canEditThisTask ? (
-                <div className="max-h-[310px] overflow-y-auto pr-0.5">
-                  {isFilteringUsers ? (
-                    <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground py-2">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> Търсене...
-                    </span>
-                  ) : filteredUsers.length > 0 ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {filteredUsers.map((u) => {
-                        const existing = assignments.find((a) => a.user_id === u.id);
-                        return (
-                          <UserCard
-                            key={u.id}
-                            user={u}
-                            selected={Boolean(existing)}
-                            assignmentRole={existing?.assignment_role}
-                            onAssignmentRoleChange={(role) => updateAssignmentRole(u.id, role)}
-                            onClick={() => toggleAssignee(u.id)}
-                          />
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <span className="text-[11px] text-muted-foreground italic py-2 block">
-                      Няма потребители по зададените критерии.
-                    </span>
-                  )}
-                </div>
-              ) : assignments.length > 0 ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {assignments.map((a) => {
-                    const u = users.find((x) => x.id === a.user_id);
-                    if (!u) return null;
-                    return (
-                      <UserCard
-                        key={a.user_id}
-                        user={u}
-                        selected
-                        assignmentRole={a.assignment_role}
-                        onClick={() => onSelectUser?.(u.id)}
-                      />
-                    );
-                  })}
-                </div>
-              ) : (
-                <span className="text-[11px] text-muted-foreground italic block">
-                  Няма назначени потребители.
-                </span>
-              )}
-            </div>
-
-            {/* Right Column: 5 sections (Тагове, Проект, Статус, Бюджет, Краен срок) */}
-            <div className="lg:col-span-5 rounded-xl border p-3.5 space-y-3 bg-muted/20">
-              {/* 1. Тагове (Dropdown по азбучен ред) */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <Label className="text-xs font-semibold flex items-center gap-1.5">
-                    <TagIcon className="h-3.5 w-3.5 text-primary" />
-                    Тагове
-                  </Label>
-                  {canEditThisTask && (
+            {/* Left: Описание (просто текст без скрол + Edit бутон за редакция) */}
+            <div className="lg:col-span-8">
+              {isEditingDesc && canEditThisTask ? (
+                <div className="space-y-1.5">
+                  <textarea
+                    ref={descRef}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Добавете описание на задачата..."
+                    title="Описание (Ctrl+Enter за запис)"
+                    autoFocus
+                    className="w-full min-h-[96px] overflow-hidden resize-none rounded-xl border border-primary/50 bg-background px-3 py-2.5 text-xs leading-relaxed text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
+                  />
+                  <div className="flex items-center justify-between text-[11px] text-muted-foreground px-0.5">
+                    <span>Ctrl + Enter за бърз запис</span>
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
                       className="h-6 px-2 text-[11px]"
-                      onClick={() => setShowNewTag(!showNewTag)}
+                      onClick={() => setIsEditingDesc(false)}
                     >
-                      <Plus className="h-3 w-3 mr-1" /> Нов таг
-                    </Button>
-                  )}
-                </div>
-
-                {showNewTag && canEditThisTask && (
-                  <div className="flex items-center gap-1.5 pb-1">
-                    <Input
-                      placeholder="Име на таг..."
-                      value={newTagName}
-                      onChange={(e) => setNewTagName(e.target.value)}
-                      className="h-8 text-xs bg-background"
-                    />
-                    <input
-                      type="color"
-                      value={newTagColor}
-                      onChange={(e) => setNewTagColor(e.target.value)}
-                      className="h-8 w-10 rounded border bg-background"
-                    />
-                    <Button type="button" size="sm" className="h-8 text-xs shrink-0" onClick={handleCreateQuickTag}>
-                      Добави
+                      Готово
                     </Button>
                   </div>
-                )}
+                </div>
+              ) : (
+                <div
+                  className="group/desc relative rounded-xl border border-transparent hover:border-border/70 hover:bg-muted/15 px-3 py-2 -mx-3 transition-colors"
+                  title="Описание на задачата"
+                >
+                  {canEditThisTask && (
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingDesc(true)}
+                      title="Редактирай описанието"
+                      className="absolute top-2 right-2 h-7 w-7 inline-flex items-center justify-center rounded-lg border border-border/70 bg-background text-muted-foreground hover:text-primary hover:border-primary/40 opacity-70 group-hover/desc:opacity-100 transition-all cursor-pointer"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                  {description.trim() ? (
+                    <p className="text-xs leading-relaxed text-foreground whitespace-pre-wrap break-words pr-9">
+                      {description}
+                    </p>
+                  ) : (
+                    <p className="text-xs italic text-muted-foreground pr-9">
+                      Няма добавено описание.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Right: Бюджет + Краен срок (отгоре) + Назначени служители (отдолу) */}
+            <div className="lg:col-span-4 space-y-2.5">
+              {/* Бюджет + Краен срок на един ред */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      disabled={!canEditThisTask}
+                      title="Бюджет (€) — кликни за редакция"
+                      className="group/chip inline-flex items-center gap-1 h-7 px-2.5 rounded-full text-xs font-mono font-semibold border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/15 transition-colors cursor-pointer disabled:cursor-default"
+                    >
+                      <span>
+                        €
+                        {Number(budgetEur || 0).toLocaleString("en-US", {
+                          maximumFractionDigits: 2,
+                        })}
+                      </span>
+                      {canEditThisTask && (
+                        <Pencil className="h-2.5 w-2.5 opacity-0 group-hover/chip:opacity-80 transition-opacity" />
+                      )}
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent align="end" className="w-56 p-3 space-y-2">
+                    <Label className="text-xs font-semibold">Бюджет (€)</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      step="10"
+                      value={budgetEur}
+                      onChange={(e) => setBudgetEur(e.target.value)}
+                      className="h-8 text-xs font-mono"
+                    />
+                    {parentTaskObj && (
+                      <p className="text-[10px] text-muted-foreground">
+                        Бюджет на родителя:{" "}
+                        <span className="font-mono font-semibold">€{parentTaskObj.budget_eur}</span>
+                      </p>
+                    )}
+                  </PopoverContent>
+                </Popover>
 
                 <Popover>
                   <PopoverTrigger asChild>
                     <button
                       type="button"
                       disabled={!canEditThisTask}
-                      className="w-full h-9 px-3 rounded-md border border-input bg-background text-xs flex items-center justify-between gap-2 text-left hover:bg-muted/40 transition-colors disabled:opacity-60 cursor-pointer"
+                      title="Краен срок — кликни за промяна"
+                      className={`group/chip inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full text-xs font-medium border transition-colors cursor-pointer disabled:cursor-default ${
+                        isDueDateOverdue
+                          ? "bg-red-500/10 border-red-500/35 text-red-600 font-semibold"
+                          : dueDate
+                          ? "bg-background border-border/80 text-foreground hover:bg-muted/50"
+                          : "bg-muted/30 border-dashed border-border text-muted-foreground hover:text-foreground"
+                      }`}
                     >
-                      <span className="truncate text-foreground">
-                        {selectedTagIds.length > 0
-                          ? `Избрани тагове (${selectedTagIds.length})`
-                          : "Избери тагове..."}
-                      </span>
-                      <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                      <Calendar className="h-3 w-3 shrink-0" />
+                      <span>{formatMonthDay(dueDate) || "Краен срок"}</span>
+                      {canEditThisTask && (
+                        <Pencil className="h-2.5 w-2.5 opacity-0 group-hover/chip:opacity-70 transition-opacity" />
+                      )}
                     </button>
                   </PopoverTrigger>
-                  <PopoverContent align="start" className="w-72 p-1.5">
-                    <div className="max-h-56 overflow-y-auto space-y-0.5">
-                      {sortedTags.map((tg) => {
-                        const active = selectedTagIds.includes(tg.id);
-                        return (
-                          <button
-                            key={tg.id}
-                            type="button"
-                            onClick={() => toggleTag(tg.id)}
-                            className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-xs transition-colors cursor-pointer ${
-                              active ? "bg-primary/10 font-semibold" : "hover:bg-muted/60"
-                            }`}
-                          >
-                            <span className="inline-flex items-center gap-2 min-w-0">
-                              <span
-                                className="h-2.5 w-2.5 rounded-full shrink-0"
-                                style={{ backgroundColor: tg.color }}
-                              />
-                              <span className="truncate">{tg.name}</span>
-                            </span>
-                            {active && <Check className="h-3.5 w-3.5 text-primary shrink-0" />}
-                          </button>
-                        );
-                      })}
-                      {sortedTags.length === 0 && (
-                        <div className="px-2.5 py-2 text-xs text-muted-foreground">
-                          Няма налични тагове.
-                        </div>
+                  <PopoverContent align="end" className="w-56 p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs font-semibold">Краен срок</Label>
+                      {dueDate && (
+                        <button
+                          type="button"
+                          onClick={() => setDueDate("")}
+                          className="text-[10px] text-muted-foreground hover:text-destructive cursor-pointer"
+                        >
+                          Изчисти
+                        </button>
                       )}
                     </div>
+                    <Input
+                      type="date"
+                      value={dueDate}
+                      onChange={(e) => setDueDate(e.target.value)}
+                      className="h-8 text-xs"
+                    />
                   </PopoverContent>
                 </Popover>
+              </div>
 
-                {selectedTagIds.length > 0 && (
-                  <div className="flex flex-wrap gap-1 pt-0.5">
-                    {sortedTags
-                      .filter((tg) => selectedTagIds.includes(tg.id))
-                      .map((tg) => (
-                        <span
-                          key={tg.id}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border"
-                          style={{
-                            backgroundColor: `${tg.color}18`,
-                            borderColor: `${tg.color}50`,
-                            color: tg.color,
-                          }}
-                        >
-                          <span
-                            className="h-1.5 w-1.5 rounded-full"
-                            style={{ backgroundColor: tg.color }}
-                          />
-                          {tg.name}
-                          {canEditThisTask && (
+              {/* Списък със служителите към задачата (аватар, име и фамилия, иконка за роля) + Edit бутон */}
+              <div
+                className="rounded-xl border border-border/70 bg-muted/15 p-2 space-y-1.5"
+                title="Назначени служители"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex-1 min-w-0 space-y-1">
+                    {assignments.length > 0 ? (
+                      assignments.map((a) => {
+                        const u = users.find((x) => x.id === a.user_id);
+                        const roleIcon =
+                          a.assignment_role === "owner" ? (
+                            <span title="Owner (Отговорник)">
+                              <Crown className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+                            </span>
+                          ) : a.assignment_role === "reviewer" ? (
+                            <span title="Reviewer (Проверяващ)">
+                              <Eye className="h-3.5 w-3.5 text-violet-500 shrink-0" />
+                            </span>
+                          ) : (
+                            <span title="Assignee (Изпълнител)">
+                              <Wrench className="h-3.5 w-3.5 text-primary shrink-0" />
+                            </span>
+                          );
+                        return (
+                          <div
+                            key={a.user_id}
+                            className="flex items-center justify-between gap-2 rounded-lg px-1.5 py-1 hover:bg-background/80 transition-colors"
+                          >
                             <button
                               type="button"
-                              onClick={() => toggleTag(tg.id)}
-                              className="ml-0.5 hover:opacity-70 cursor-pointer"
-                              title="Премахни таг"
+                              onClick={() => onSelectUser?.(a.user_id)}
+                              className="flex items-center gap-2 min-w-0 text-left cursor-pointer group/usr"
+                              title="Отвори профила на потребителя"
                             >
-                              <X className="h-2.5 w-2.5" />
+                              <Avatar className="h-6 w-6 shrink-0 ring-1 ring-border/70">
+                                {u?.avatar_url && <AvatarImage src={u.avatar_url} />}
+                                <AvatarFallback className="text-[9px] font-semibold bg-slate-200 text-slate-700">
+                                  {getInitials(u?.full_name || "U")}
+                                </AvatarFallback>
+                              </Avatar>
+                              <span className="text-xs font-medium text-foreground truncate group-hover/usr:text-primary group-hover/usr:underline">
+                                {u?.full_name || `User #${a.user_id}`}
+                              </span>
+                            </button>
+                            {roleIcon}
+                          </div>
+                        );
+                      })
+                    ) : (
+                      <span className="text-[11px] text-muted-foreground italic px-1.5 py-1 block">
+                        Няма назначени служители
+                      </span>
+                    )}
+                  </div>
+
+                  {canEditThisTask && (
+                    <Popover>
+                      <PopoverTrigger asChild>
+                        <button
+                          type="button"
+                          title="Редактирай назначените служители"
+                          className="h-7 w-7 shrink-0 inline-flex items-center justify-center rounded-lg border border-border/70 bg-background text-muted-foreground hover:text-primary hover:border-primary/40 transition-colors cursor-pointer"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      </PopoverTrigger>
+                      <PopoverContent align="end" className="w-[560px] max-w-[92vw] p-3 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold flex items-center gap-1.5">
+                            <UsersIcon className="h-3.5 w-3.5 text-primary" />
+                            Назначени потребители ({assignments.length})
+                          </span>
+                          {(userSearch || userRoleFilter !== "all" || userSkillFilter !== "all") && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setUserSearch("");
+                                setUserRoleFilter("all");
+                                setUserSkillFilter("all");
+                              }}
+                              className="text-[10px] text-primary hover:underline cursor-pointer"
+                            >
+                              Изчисти филтри
                             </button>
                           )}
-                        </span>
-                      ))}
-                  </div>
-                )}
-              </div>
-
-              {/* 2. Проект */}
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Проект *</Label>
-                <Select
-                  value={projectId}
-                  onValueChange={setProjectId}
-                  disabled={!canEditThisTask || Boolean(parentTaskObj)}
-                >
-                  <SelectTrigger className="h-9 text-xs bg-background">
-                    <SelectValue placeholder="Избери проект" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {activeProjects.map((p) => (
-                      <SelectItem key={p.id} value={String(p.id)}>
-                        {p.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* 3. Статус */}
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Статус *</Label>
-                <Select value={statusId} onValueChange={setStatusId} disabled={!canEditThisTask}>
-                  <SelectTrigger className="h-9 text-xs bg-background">
-                    <SelectValue placeholder="Избери статус" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {statuses.map((s) => (
-                      <SelectItem key={s.id} value={String(s.id)}>
-                        <div className="flex items-center gap-2">
-                          <span className="h-2 w-2 rounded-full" style={{ backgroundColor: s.color }} />
-                          <span>{s.name}</span>
                         </div>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
 
-              {/* 4. Бюджет (€) */}
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Бюджет (€) *</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  step="10"
-                  value={budgetEur}
-                  disabled={!canEditThisTask}
-                  onChange={(e) => setBudgetEur(e.target.value)}
-                  className="h-9 text-xs font-mono bg-background"
-                />
-                {parentTaskObj && (
-                  <p className="text-[10px] text-muted-foreground">
-                    Бюджет на родителя:{" "}
-                    <span className="font-mono font-semibold">€{parentTaskObj.budget_eur}</span>
-                  </p>
-                )}
-              </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                          <div className="relative">
+                            <Search className="h-3 w-3 text-muted-foreground absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <Input
+                              value={userSearch}
+                              onChange={(e) => setUserSearch(e.target.value)}
+                              placeholder="Търси по име..."
+                              className="h-7 pl-6 pr-2 text-[11px] bg-background"
+                            />
+                          </div>
+                          <Select value={userRoleFilter} onValueChange={setUserRoleFilter}>
+                            <SelectTrigger className="h-7 text-[11px] bg-background">
+                              <SelectValue placeholder="Всички роли" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="all" className="text-xs">Всички роли</SelectItem>
+                              {roles.map((r) => (
+                                <SelectItem key={r.id} value={String(r.id)} className="text-xs">
+                                  {r.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <Select value={userSkillFilter} onValueChange={setUserSkillFilter}>
+                            <SelectTrigger className="h-7 text-[11px] bg-background">
+                              <SelectValue placeholder="Всички умения" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="all" className="text-xs">Всички умения</SelectItem>
+                              {skills.map((sk) => (
+                                <SelectItem key={sk.id} value={String(sk.id)} className="text-xs">
+                                  {sk.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
 
-              {/* 5. Краен срок */}
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Краен срок</Label>
-                <Input
-                  type="date"
-                  value={dueDate}
-                  disabled={!canEditThisTask}
-                  onChange={(e) => setDueDate(e.target.value)}
-                  className="h-9 text-xs bg-background"
-                />
+                        <div className="max-h-72 overflow-y-auto pr-0.5">
+                          {isFilteringUsers ? (
+                            <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground py-2">
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Търсене...
+                            </span>
+                          ) : filteredUsers.length > 0 ? (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              {filteredUsers.map((u) => {
+                                const existing = assignments.find((a) => a.user_id === u.id);
+                                return (
+                                  <UserCard
+                                    key={u.id}
+                                    user={u}
+                                    selected={Boolean(existing)}
+                                    assignmentRole={existing?.assignment_role}
+                                    onAssignmentRoleChange={(role) => updateAssignmentRole(u.id, role)}
+                                    onClick={() => toggleAssignee(u.id)}
+                                  />
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground italic py-2 block">
+                              Няма потребители по зададените критерии.
+                            </span>
+                          )}
+                        </div>
+                      </PopoverContent>
+                    </Popover>
+                  )}
+                </div>
               </div>
             </div>
           </div>

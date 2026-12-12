@@ -83,14 +83,23 @@ export function AdminCrudView({
   const [editUserActive, setEditUserActive] = useState(true);
   const [editUserSkillIds, setEditUserSkillIds] = useState<number[]>([]);
 
-  // Roles CRUD state (Administrator only)
+  // Roles CRUD state (Administrator / can_manage_users)
   const [newRoleCode, setNewRoleCode] = useState("");
   const [newRoleName, setNewRoleName] = useState("");
   const [newRoleDesc, setNewRoleDesc] = useState("");
+  const [newRoleManageUsers, setNewRoleManageUsers] = useState(false);
+  const [newRoleManageProjects, setNewRoleManageProjects] = useState(false);
+  const [newRoleEditTasks, setNewRoleEditTasks] = useState(true);
+  const [newRoleViewReports, setNewRoleViewReports] = useState(true);
+
   const [editingRoleId, setEditingRoleId] = useState<number | null>(null);
   const [editRoleCode, setEditRoleCode] = useState("");
   const [editRoleName, setEditRoleName] = useState("");
   const [editRoleDesc, setEditRoleDesc] = useState("");
+  const [editRoleManageUsers, setEditRoleManageUsers] = useState(false);
+  const [editRoleManageProjects, setEditRoleManageProjects] = useState(false);
+  const [editRoleEditTasks, setEditRoleEditTasks] = useState(false);
+  const [editRoleViewReports, setEditRoleViewReports] = useState(true);
 
   // Skills CRUD state
   const [newSkillName, setNewSkillName] = useState("");
@@ -656,12 +665,12 @@ export function AdminCrudView({
         </div>
       )}
 
-      {/* TAB 1b: ROLES (Administrator only) */}
+      {/* TAB 1b: ROLES (Administrator / can_manage_users) */}
       {subTab === "roles" && canManageUsers && (
         <div className="space-y-4">
           <div className="rounded-2xl border bg-card p-4 space-y-3">
             <h3 className="text-sm font-bold">Добави роля</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <Input
                 placeholder="Код (напр. designer) *"
                 value={newRoleCode}
@@ -680,19 +689,70 @@ export function AdminCrudView({
                 onChange={(e) => setNewRoleDesc(e.target.value)}
                 className="h-8 text-xs"
               />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-4 text-xs">
+                <span className="text-[11px] font-semibold text-muted-foreground">Права:</span>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={newRoleManageUsers}
+                    onChange={(e) => setNewRoleManageUsers(e.target.checked)}
+                    className="rounded border-border accent-primary"
+                  />
+                  <span>Потребители и роли</span>
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={newRoleManageProjects}
+                    onChange={(e) => setNewRoleManageProjects(e.target.checked)}
+                    className="rounded border-border accent-primary"
+                  />
+                  <span>Проекти и колони</span>
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={newRoleEditTasks}
+                    onChange={(e) => setNewRoleEditTasks(e.target.checked)}
+                    className="rounded border-border accent-primary"
+                  />
+                  <span>Редакция на задачи</span>
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={newRoleViewReports}
+                    onChange={(e) => setNewRoleViewReports(e.target.checked)}
+                    className="rounded border-border accent-primary"
+                  />
+                  <span>Справки</span>
+                </label>
+              </div>
+
               <Button
                 size="sm"
-                className="h-8 text-xs gap-1"
+                className="h-8 text-xs gap-1 shrink-0"
                 onClick={() =>
                   runAction(async () => {
                     await api.createRole({
                       code: newRoleCode,
                       name: newRoleName,
                       description: newRoleDesc || null,
+                      can_manage_users: newRoleManageUsers,
+                      can_manage_projects: newRoleManageProjects,
+                      can_edit_tasks: newRoleEditTasks,
+                      can_view_reports: newRoleViewReports,
                     });
                     setNewRoleCode("");
                     setNewRoleName("");
                     setNewRoleDesc("");
+                    setNewRoleManageUsers(false);
+                    setNewRoleManageProjects(false);
+                    setNewRoleEditTasks(true);
+                    setNewRoleViewReports(true);
                   })
                 }
               >
@@ -705,10 +765,10 @@ export function AdminCrudView({
             <table className="w-full text-xs text-left">
               <thead className="bg-muted/50 border-b text-[11px] uppercase text-muted-foreground">
                 <tr>
-                  <th className="px-3.5 py-2.5">ID</th>
                   <th className="px-3.5 py-2.5">Код</th>
                   <th className="px-3.5 py-2.5">Име</th>
                   <th className="px-3.5 py-2.5">Описание</th>
+                  <th className="px-3.5 py-2.5">Права за достъп</th>
                   <th className="px-3.5 py-2.5 text-right">Действия</th>
                 </tr>
               </thead>
@@ -718,14 +778,13 @@ export function AdminCrudView({
                   const isAdminRole = r.code === "admin";
                   return (
                     <tr key={r.id} className="hover:bg-muted/20">
-                      <td className="px-3.5 py-2 font-mono text-muted-foreground">#{r.id}</td>
                       <td className="px-3.5 py-2 font-mono">
                         {isEditing ? (
                           <Input
                             value={editRoleCode}
                             disabled={isAdminRole}
                             onChange={(e) => setEditRoleCode(e.target.value)}
-                            className="h-7 text-xs font-mono w-32"
+                            className="h-7 text-xs font-mono w-28"
                           />
                         ) : (
                           <span className="px-2 py-0.5 rounded bg-muted font-semibold text-[11px]">
@@ -738,7 +797,7 @@ export function AdminCrudView({
                           <Input
                             value={editRoleName}
                             onChange={(e) => setEditRoleName(e.target.value)}
-                            className="h-7 text-xs w-44"
+                            className="h-7 text-xs w-36"
                           />
                         ) : (
                           <span className="px-2 py-0.5 rounded-full bg-primary/10 text-primary font-semibold text-[11px]">
@@ -746,7 +805,7 @@ export function AdminCrudView({
                           </span>
                         )}
                       </td>
-                      <td className="px-3.5 py-2 text-muted-foreground">
+                      <td className="px-3.5 py-2 text-muted-foreground max-w-[220px]">
                         {isEditing ? (
                           <Input
                             value={editRoleDesc}
@@ -754,7 +813,81 @@ export function AdminCrudView({
                             className="h-7 text-xs"
                           />
                         ) : (
-                          r.description || "—"
+                          <span className="line-clamp-2">{r.description || "—"}</span>
+                        )}
+                      </td>
+                      <td className="px-3.5 py-2">
+                        {isEditing ? (
+                          <div className="flex flex-wrap gap-2.5 text-[11px]">
+                            <label className="inline-flex items-center gap-1 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={editRoleManageUsers}
+                                disabled={isAdminRole}
+                                onChange={(e) => setEditRoleManageUsers(e.target.checked)}
+                                className="accent-primary"
+                              />
+                              <span>Потребители</span>
+                            </label>
+                            <label className="inline-flex items-center gap-1 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={editRoleManageProjects}
+                                onChange={(e) => setEditRoleManageProjects(e.target.checked)}
+                                className="accent-primary"
+                              />
+                              <span>Проекти</span>
+                            </label>
+                            <label className="inline-flex items-center gap-1 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={editRoleEditTasks}
+                                onChange={(e) => setEditRoleEditTasks(e.target.checked)}
+                                className="accent-primary"
+                              />
+                              <span>Задачи</span>
+                            </label>
+                            <label className="inline-flex items-center gap-1 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={editRoleViewReports}
+                                onChange={(e) => setEditRoleViewReports(e.target.checked)}
+                                className="accent-primary"
+                              />
+                              <span>Справки</span>
+                            </label>
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap gap-1">
+                            {r.can_manage_users && (
+                              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/10 text-rose-700 border border-rose-500/30">
+                                Потребители и роли
+                              </span>
+                            )}
+                            {r.can_manage_projects && (
+                              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/10 text-amber-700 border border-amber-500/30">
+                                Проекти
+                              </span>
+                            )}
+                            {r.can_edit_tasks && (
+                              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-blue-500/10 text-blue-700 border border-blue-500/30">
+                                Задачи
+                              </span>
+                            )}
+                            {r.can_view_reports && (
+                              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-700 border border-emerald-500/30">
+                                Справки
+                              </span>
+                            )}
+                            {!r.can_manage_users &&
+                              !r.can_manage_projects &&
+                              !r.can_edit_tasks &&
+                              !r.can_view_reports && (
+                                <span className="text-[10px] text-muted-foreground italic">
+                                  Минимални (само назначени задачи)
+                                </span>
+                              )}
+                          </div>
                         )}
                       </td>
                       <td className="px-3.5 py-2 text-right space-x-1 whitespace-nowrap">
@@ -770,6 +903,10 @@ export function AdminCrudView({
                                     code: isAdminRole ? undefined : editRoleCode,
                                     name: editRoleName,
                                     description: editRoleDesc || null,
+                                    can_manage_users: isAdminRole ? true : editRoleManageUsers,
+                                    can_manage_projects: editRoleManageProjects,
+                                    can_edit_tasks: editRoleEditTasks,
+                                    can_view_reports: editRoleViewReports,
                                   });
                                   setEditingRoleId(null);
                                 })
@@ -797,6 +934,10 @@ export function AdminCrudView({
                                 setEditRoleCode(r.code);
                                 setEditRoleName(r.name);
                                 setEditRoleDesc(r.description || "");
+                                setEditRoleManageUsers(Boolean(r.can_manage_users));
+                                setEditRoleManageProjects(Boolean(r.can_manage_projects));
+                                setEditRoleEditTasks(Boolean(r.can_edit_tasks));
+                                setEditRoleViewReports(Boolean(r.can_view_reports));
                               }}
                               title="Редакция"
                             >

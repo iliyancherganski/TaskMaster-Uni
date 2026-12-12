@@ -59,6 +59,7 @@ const CONSTRAINT_MESSAGES: Record<string, string> = {
   chk_resources_name_len: "Името на ресурса трябва да съдържа поне 2 символа.",
   chk_resources_type_valid: "Избраният тип ресурс е невалиден.",
   chk_resources_width_range: "Ширината на визуализация трябва да е между 0% и 100%.",
+  chk_resources_align_valid: "Подравняването на ресурса трябва да е left, center или right.",
   chk_files_name_len: "Името на файла не може да бъде празно.",
   chk_files_url_valid: "URL адресът на файла трябва да започва с http://, https:// или /.",
   chk_files_size_nonneg: "Размерът на файла не може да бъде отрицателно число.",

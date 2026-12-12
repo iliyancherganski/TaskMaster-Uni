@@ -30,14 +30,18 @@ DROP TABLE IF EXISTS statuses CASCADE;
 DROP TABLE IF EXISTS projects CASCADE;
 
 -- ============================================================================
--- 1. Таблица: roles (Роли и права за достъп) — 5 полета
+-- 1. Таблица: roles (Роли и права за достъп — динамичен RBAC) — 9 полета
 -- ============================================================================
 CREATE TABLE roles (
-    id          SERIAL PRIMARY KEY,
-    code        VARCHAR(30) NOT NULL UNIQUE,
-    name        VARCHAR(60) NOT NULL UNIQUE,
-    description VARCHAR(255),
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    id                  SERIAL PRIMARY KEY,
+    code                VARCHAR(30) NOT NULL UNIQUE,
+    name                VARCHAR(60) NOT NULL UNIQUE,
+    description         VARCHAR(255),
+    can_manage_users    BOOLEAN NOT NULL DEFAULT FALSE,
+    can_manage_projects BOOLEAN NOT NULL DEFAULT FALSE,
+    can_edit_tasks      BOOLEAN NOT NULL DEFAULT FALSE,
+    can_view_reports    BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT chk_roles_code_len CHECK (LENGTH(TRIM(code)) >= 2),
     CONSTRAINT chk_roles_name_len CHECK (LENGTH(TRIM(name)) >= 2)
 );
@@ -171,7 +175,7 @@ CREATE TABLE task_assignments (
 );
 
 -- ============================================================================
--- 11. Таблица: resources (Прикачени ресурси към задачи) — 7 полета
+-- 11. Таблица: resources (Прикачени ресурси към задачи) — 8 полета
 -- ============================================================================
 CREATE TABLE resources (
     id                SERIAL PRIMARY KEY,
@@ -180,10 +184,12 @@ CREATE TABLE resources (
     resource_type     VARCHAR(30) NOT NULL DEFAULT 'file',
     description       VARCHAR(500),
     display_width_pct SMALLINT NOT NULL DEFAULT 100,
+    display_align     VARCHAR(10) NOT NULL DEFAULT 'left',
     created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT chk_resources_name_len CHECK (LENGTH(TRIM(name)) >= 2),
     CONSTRAINT chk_resources_type_valid CHECK (resource_type IN ('image', 'video', 'file', 'link')),
-    CONSTRAINT chk_resources_width_range CHECK (display_width_pct >= 0 AND display_width_pct <= 100)
+    CONSTRAINT chk_resources_width_range CHECK (display_width_pct >= 0 AND display_width_pct <= 100),
+    CONSTRAINT chk_resources_align_valid CHECK (display_align IN ('left', 'center', 'right'))
 );
 
 -- ============================================================================

@@ -12,6 +12,7 @@ import {
   BoardPayload,
   FileAttachment,
   Project,
+  ResourceAlign,
   ResourceType,
   ResourceWithFiles,
   Role,
@@ -90,7 +91,9 @@ export async function fetchBoardData(filters: BoardFilters = {}): Promise<BoardP
         ORDER BY position ASC, id ASC`
     ),
     sqlQuery<Role>(
-      `SELECT id, code, name, description, created_at::TEXT AS created_at
+      `SELECT id, code, name, description,
+              can_manage_users, can_manage_projects, can_edit_tasks, can_view_reports,
+              created_at::TEXT AS created_at
          FROM roles
         ORDER BY id ASC`
     ),
@@ -109,6 +112,10 @@ export async function fetchBoardData(filters: BoardFilters = {}): Promise<BoardP
       role_id: number;
       role_code: RoleCode;
       role_name: string;
+      can_manage_users: boolean;
+      can_manage_projects: boolean;
+      can_edit_tasks: boolean;
+      can_view_reports: boolean;
       avatar_url: string | null;
       is_active: boolean;
       created_at: string;
@@ -117,6 +124,8 @@ export async function fetchBoardData(filters: BoardFilters = {}): Promise<BoardP
               (u.first_name || ' ' || u.last_name) AS full_name,
               u.email, u.phone, u.role_id,
               rl.code AS role_code, rl.name AS role_name,
+              rl.can_manage_users, rl.can_manage_projects,
+              rl.can_edit_tasks, rl.can_view_reports,
               u.avatar_url, u.is_active, u.created_at::TEXT AS created_at
          FROM users u
          INNER JOIN roles rl ON rl.id = u.role_id
@@ -201,10 +210,11 @@ export async function fetchBoardData(filters: BoardFilters = {}): Promise<BoardP
       resource_type: ResourceType;
       description: string | null;
       display_width_pct: number;
+      display_align: ResourceAlign;
       created_at: string;
     }>(
       `SELECT id, task_id, name, resource_type, description, display_width_pct,
-              created_at::TEXT AS created_at
+              display_align, created_at::TEXT AS created_at
          FROM resources
         ORDER BY created_at DESC`
     ),
@@ -502,6 +512,10 @@ export async function listUsers(filters: UserFilters = {}): Promise<User[]> {
       role_id: number;
       role_code: RoleCode;
       role_name: string;
+      can_manage_users: boolean;
+      can_manage_projects: boolean;
+      can_edit_tasks: boolean;
+      can_view_reports: boolean;
       avatar_url: string | null;
       is_active: boolean;
       created_at: string;
@@ -510,6 +524,8 @@ export async function listUsers(filters: UserFilters = {}): Promise<User[]> {
               (u.first_name || ' ' || u.last_name) AS full_name,
               u.email, u.phone, u.role_id,
               rl.code AS role_code, rl.name AS role_name,
+              rl.can_manage_users, rl.can_manage_projects,
+              rl.can_edit_tasks, rl.can_view_reports,
               u.avatar_url, u.is_active, u.created_at::TEXT AS created_at
          FROM users u
          INNER JOIN roles rl ON rl.id = u.role_id
@@ -685,11 +701,13 @@ export async function deleteUser(id: number): Promise<void> {
 }
 
 // ============================================================================
-// 4a. CRUD за таблица ROLES (само за Administrator)
+// 4a. CRUD за таблица ROLES (само за роли с can_manage_users)
 // ============================================================================
 export async function listRoles(): Promise<Role[]> {
   const res = await sqlQuery<Role>(
-    `SELECT id, code, name, description, created_at::TEXT AS created_at
+    `SELECT id, code, name, description,
+            can_manage_users, can_manage_projects, can_edit_tasks, can_view_reports,
+            created_at::TEXT AS created_at
        FROM roles
       ORDER BY id ASC`
   );
@@ -700,25 +718,54 @@ export async function createRole(data: {
   code: string;
   name: string;
   description?: string | null;
+  can_manage_users?: boolean;
+  can_manage_projects?: boolean;
+  can_edit_tasks?: boolean;
+  can_view_reports?: boolean;
 }): Promise<Role> {
   const cleanCode = data.code.trim().toLowerCase().replace(/\s+/g, "_");
   const res = await sqlQuery<Role>(
-    `INSERT INTO roles (code, name, description)
-     VALUES ($1, $2, $3)
-     RETURNING id, code, name, description, created_at::TEXT AS created_at`,
-    [cleanCode, data.name.trim(), data.description?.trim() || null]
+    `INSERT INTO roles (
+       code, name, description,
+       can_manage_users, can_manage_projects, can_edit_tasks, can_view_reports
+     )
+     VALUES ($1, $2, $3, COALESCE($4, FALSE), COALESCE($5, FALSE), COALESCE($6, FALSE), COALESCE($7, TRUE))
+     RETURNING id, code, name, description,
+               can_manage_users, can_manage_projects, can_edit_tasks, can_view_reports,
+               created_at::TEXT AS created_at`,
+    [
+      cleanCode,
+      data.name.trim(),
+      data.description?.trim() || null,
+      data.can_manage_users ?? false,
+      data.can_manage_projects ?? false,
+      data.can_edit_tasks ?? false,
+      data.can_view_reports ?? true,
+    ]
   );
   return res.rows[0];
 }
 
 export async function updateRole(
   id: number,
-  data: { code?: string; name?: string; description?: string | null }
+  data: {
+    code?: string;
+    name?: string;
+    description?: string | null;
+    can_manage_users?: boolean;
+    can_manage_projects?: boolean;
+    can_edit_tasks?: boolean;
+    can_view_reports?: boolean;
+  }
 ): Promise<Role> {
   const existing = await sqlQuery<{ code: string }>(`SELECT code FROM roles WHERE id = $1`, [id]);
   if (!existing.rows[0]) throw new Error(`Роля с ID=${id} не е намерена.`);
-  if (existing.rows[0].code === "admin" && data.code && data.code.trim().toLowerCase() !== "admin") {
+  const isAdminRole = existing.rows[0].code === "admin";
+  if (isAdminRole && data.code && data.code.trim().toLowerCase() !== "admin") {
     throw new Error("Кодът на системната роля 'admin' не може да бъде променян.");
+  }
+  if (isAdminRole && data.can_manage_users === false) {
+    throw new Error("Правото за управление на потребители и роли не може да бъде премахнато от 'admin'.");
   }
 
   const cleanCode =
@@ -726,17 +773,27 @@ export async function updateRole(
 
   const res = await sqlQuery<Role>(
     `UPDATE roles
-        SET code        = COALESCE($2, code),
-            name        = COALESCE($3, name),
-            description = CASE WHEN $4::BOOLEAN THEN $5 ELSE description END
+        SET code                = COALESCE($2, code),
+            name                = COALESCE($3, name),
+            description         = CASE WHEN $4::BOOLEAN THEN $5 ELSE description END,
+            can_manage_users    = COALESCE($6, can_manage_users),
+            can_manage_projects = COALESCE($7, can_manage_projects),
+            can_edit_tasks      = COALESCE($8, can_edit_tasks),
+            can_view_reports    = COALESCE($9, can_view_reports)
       WHERE id = $1
-     RETURNING id, code, name, description, created_at::TEXT AS created_at`,
+     RETURNING id, code, name, description,
+               can_manage_users, can_manage_projects, can_edit_tasks, can_view_reports,
+               created_at::TEXT AS created_at`,
     [
       id,
       cleanCode,
       data.name !== undefined ? data.name.trim() : null,
       data.description !== undefined,
       data.description?.trim() || null,
+      data.can_manage_users ?? null,
+      data.can_manage_projects ?? null,
+      data.can_edit_tasks ?? null,
+      data.can_view_reports ?? null,
     ]
   );
   return res.rows[0];
@@ -911,10 +968,11 @@ export async function getTaskById(taskId: number): Promise<TaskWithDetails | nul
       resource_type: ResourceType;
       description: string | null;
       display_width_pct: number;
+      display_align: ResourceAlign;
       created_at: string;
     }>(
       `SELECT id, task_id, name, resource_type, description, display_width_pct,
-              created_at::TEXT AS created_at
+              display_align, created_at::TEXT AS created_at
          FROM resources
         WHERE task_id = $1
         ORDER BY created_at DESC`,
@@ -1175,12 +1233,17 @@ export async function createResourceWithFile(data: {
   resource_type: ResourceType;
   description?: string | null;
   display_width_pct?: number;
+  display_align?: ResourceAlign;
   file_name: string;
   file_url: string;
   file_size_kb?: number;
   mime_type?: string;
 }): Promise<ResourceWithFiles> {
   const widthPct = Math.min(100, Math.max(0, Math.round(data.display_width_pct ?? 100)));
+  const align: ResourceAlign =
+    data.display_align === "center" || data.display_align === "right"
+      ? data.display_align
+      : "left";
   const cleanName = data.name.trim().length >= 2 ? data.name.trim() : data.file_name.trim() || "Ресурс";
 
   const resInsert = await sqlQuery<{
@@ -1190,13 +1253,14 @@ export async function createResourceWithFile(data: {
     resource_type: ResourceType;
     description: string | null;
     display_width_pct: number;
+    display_align: ResourceAlign;
     created_at: string;
   }>(
-    `INSERT INTO resources (task_id, name, resource_type, description, display_width_pct)
-     VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO resources (task_id, name, resource_type, description, display_width_pct, display_align)
+     VALUES ($1, $2, $3, $4, $5, $6)
      RETURNING id, task_id, name, resource_type, description, display_width_pct,
-               created_at::TEXT AS created_at`,
-    [data.task_id, cleanName, data.resource_type, data.description?.trim() || null, widthPct]
+               display_align, created_at::TEXT AS created_at`,
+    [data.task_id, cleanName, data.resource_type, data.description?.trim() || null, widthPct, align]
   );
   const resource = resInsert.rows[0];
 
@@ -1226,18 +1290,26 @@ export async function updateResource(
     name?: string;
     description?: string | null;
     display_width_pct?: number;
+    display_align?: ResourceAlign;
   }
 ): Promise<void> {
   const widthPct =
     data.display_width_pct !== undefined
       ? Math.min(100, Math.max(0, Math.round(data.display_width_pct)))
       : null;
+  const align =
+    data.display_align === "left" ||
+    data.display_align === "center" ||
+    data.display_align === "right"
+      ? data.display_align
+      : null;
 
   await sqlQuery(
     `UPDATE resources
         SET name              = COALESCE($2, name),
             description       = CASE WHEN $3::BOOLEAN THEN $4 ELSE description END,
-            display_width_pct = COALESCE($5, display_width_pct)
+            display_width_pct = COALESCE($5, display_width_pct),
+            display_align     = COALESCE($6, display_align)
       WHERE id = $1`,
     [
       resourceId,
@@ -1245,6 +1317,7 @@ export async function updateResource(
       data.description !== undefined,
       data.description?.trim() || null,
       widthPct,
+      align,
     ]
   );
 }

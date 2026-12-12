@@ -15,7 +15,7 @@ export async function PATCH(
       return NextResponse.json({ error: "Невалидно ID на потребител" }, { status: 400 });
     }
 
-    const isAdmin = auth.user.role_code === "admin";
+    const isAdmin = auth.user.can_manage_users;
     const isSelf = auth.user.id === id;
     if (!isAdmin && !isSelf) {
       return NextResponse.json(

@@ -6,7 +6,7 @@ import crypto from "crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { sqlQuery } from "@/lib/db/pool";
-import { RoleCode, Skill, User } from "@/types/database.types";
+import { RoleCode, RolePermission, Skill, User } from "@/types/database.types";
 
 export const SESSION_COOKIE_NAME = "tm_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 дни
@@ -102,6 +102,10 @@ export async function getCurrentSessionUser(): Promise<User | null> {
     role_id: number;
     role_code: RoleCode;
     role_name: string;
+    can_manage_users: boolean;
+    can_manage_projects: boolean;
+    can_edit_tasks: boolean;
+    can_view_reports: boolean;
     avatar_url: string | null;
     is_active: boolean;
     created_at: string;
@@ -110,6 +114,8 @@ export async function getCurrentSessionUser(): Promise<User | null> {
             (u.first_name || ' ' || u.last_name) AS full_name,
             u.email, u.phone, u.role_id,
             rl.code AS role_code, rl.name AS role_name,
+            rl.can_manage_users, rl.can_manage_projects,
+            rl.can_edit_tasks, rl.can_view_reports,
             u.avatar_url, u.is_active, u.created_at::TEXT AS created_at
        FROM users u
        INNER JOIN roles rl ON rl.id = u.role_id
@@ -137,11 +143,10 @@ export async function getCurrentSessionUser(): Promise<User | null> {
 }
 
 /**
- * Сървърна RBAC проверка за API маршрути.
- * Връща { user } при успех или { errorResponse } (401 / 403) при липса на права.
+ * Динамична RBAC проверка по право от таблицата roles в PostgreSQL.
  */
-export async function requireRoles(
-  allowedRoles?: RoleCode[]
+export async function requirePermission(
+  permission?: RolePermission
 ): Promise<{ user: User; errorResponse?: undefined } | { user?: undefined; errorResponse: NextResponse }> {
   const user = await getCurrentSessionUser();
   if (!user) {
@@ -153,7 +158,7 @@ export async function requireRoles(
     };
   }
 
-  if (allowedRoles && allowedRoles.length > 0 && !allowedRoles.includes(user.role_code)) {
+  if (permission && !user[permission]) {
     return {
       errorResponse: NextResponse.json(
         { error: `Нямате права за тази операция (текуща роля: ${user.role_name}).` },
@@ -163,4 +168,25 @@ export async function requireRoles(
   }
 
   return { user };
+}
+
+/**
+ * Сървърна RBAC проверка за API маршрути (съвместима с динамичните права от таблица roles).
+ */
+export async function requireRoles(
+  allowedRoles?: RoleCode[]
+): Promise<{ user: User; errorResponse?: undefined } | { user?: undefined; errorResponse: NextResponse }> {
+  if (!allowedRoles || allowedRoles.length === 0) {
+    return requirePermission();
+  }
+  if (allowedRoles.length === 1 && allowedRoles[0] === "admin") {
+    return requirePermission("can_manage_users");
+  }
+  if (allowedRoles.includes("team_lead") && !allowedRoles.includes("developer")) {
+    return requirePermission("can_manage_projects");
+  }
+  if (allowedRoles.includes("developer")) {
+    return requirePermission("can_edit_tasks");
+  }
+  return requirePermission();
 }

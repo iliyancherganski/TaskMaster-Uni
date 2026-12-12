@@ -25,10 +25,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Не е избран файл за качване." }, { status: 400 });
     }
 
-    const canEditByRole = ["admin", "team_lead", "developer", "qa_engineer"].includes(
-      auth.user.role_code
-    );
-    if (!canEditByRole) {
+    if (!auth.user.can_edit_tasks) {
       const assigned = await isUserAssignedToTask(taskId, auth.user.id);
       if (!assigned) {
         return NextResponse.json(

@@ -125,6 +125,67 @@ export async function uploadToSupabaseStorage(params: {
   };
 }
 
+export async function uploadAvatarToSupabaseStorage(params: {
+  file: File;
+  userId: number;
+}): Promise<{ publicUrl: string }> {
+  const { supabaseUrl, serviceKey, bucket } = getStorageConfig();
+
+  if (!supabaseUrl || !serviceKey) {
+    throw new Error(
+      "Supabase Storage не е конфигуриран. Добавете SUPABASE_URL и SUPABASE_SERVICE_ROLE_KEY в .env.local и рестартирайте сървъра."
+    );
+  }
+
+  const mimeType = (params.file.type || "").toLowerCase();
+  if (!mimeType.startsWith("image/")) {
+    throw new Error("Профилната снимка трябва да е изображение (PNG, JPG, WebP, GIF).");
+  }
+  if (params.file.size > 5 * 1024 * 1024) {
+    throw new Error("Максималният размер на профилната снимка е 5 MB.");
+  }
+
+  const safeName = sanitizeFileName(params.file.name);
+  const uniquePrefix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const objectPath = `avatars/user-${params.userId}/${uniquePrefix}-${safeName}`;
+  const buffer = Buffer.from(await params.file.arrayBuffer());
+
+  const uploadUrl = `${supabaseUrl}/storage/v1/object/${encodeURIComponent(bucket)}/${objectPath
+    .split("/")
+    .map(encodeURIComponent)
+    .join("/")}`;
+
+  const res = await fetch(uploadUrl, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${serviceKey}`,
+      apikey: serviceKey,
+      "Content-Type": mimeType,
+      "x-upsert": "true",
+    },
+    body: buffer,
+  });
+
+  if (!res.ok) {
+    let details = "";
+    try {
+      const errJson = await res.json();
+      details = errJson?.message || errJson?.error || "";
+    } catch {
+      details = await res.text();
+    }
+    throw new Error(
+      `Грешка при качване на профилна снимка (${res.status}): ${details || bucket}`
+    );
+  }
+
+  const publicUrl = `${supabaseUrl}/storage/v1/object/public/${encodeURIComponent(
+    bucket
+  )}/${objectPath.split("/").map(encodeURIComponent).join("/")}`;
+
+  return { publicUrl };
+}
+
 export async function deleteFromSupabaseStorage(fileUrl: string): Promise<void> {
   const { supabaseUrl, serviceKey, bucket } = getStorageConfig();
   if (!supabaseUrl || !serviceKey) return;

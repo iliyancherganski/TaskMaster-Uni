@@ -3,14 +3,24 @@
 // ============================================================================
 
 export type RoleCode = "admin" | "team_lead" | "developer" | "qa_engineer" | "viewer" | string;
+export type RolePermission =
+  | "can_manage_users"
+  | "can_manage_projects"
+  | "can_edit_tasks"
+  | "can_view_reports";
 export type AssignmentRole = "owner" | "assignee" | "reviewer";
 export type ResourceType = "image" | "video" | "file" | "link";
+export type ResourceAlign = "left" | "center" | "right";
 
 export interface Role {
   id: number;
   code: RoleCode;
   name: string;
   description: string | null;
+  can_manage_users: boolean;
+  can_manage_projects: boolean;
+  can_edit_tasks: boolean;
+  can_view_reports: boolean;
   created_at: string;
 }
 
@@ -51,6 +61,10 @@ export interface User {
   role_id: number;
   role_code: RoleCode;
   role_name: string;
+  can_manage_users: boolean;
+  can_manage_projects: boolean;
+  can_edit_tasks: boolean;
+  can_view_reports: boolean;
   avatar_url: string | null;
   is_active: boolean;
   created_at: string;
@@ -119,6 +133,7 @@ export interface ResourceWithFiles {
   resource_type: ResourceType;
   description: string | null;
   display_width_pct: number;
+  display_align: ResourceAlign;
   created_at: string;
   files: FileAttachment[];
 }

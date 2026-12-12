@@ -28,6 +28,10 @@ export async function POST(req: NextRequest) {
       role_id: number;
       role_code: RoleCode;
       role_name: string;
+      can_manage_users: boolean;
+      can_manage_projects: boolean;
+      can_edit_tasks: boolean;
+      can_view_reports: boolean;
       avatar_url: string | null;
       is_active: boolean;
       created_at: string;
@@ -36,6 +40,8 @@ export async function POST(req: NextRequest) {
               (u.first_name || ' ' || u.last_name) AS full_name,
               u.email, u.phone, u.password_hash, u.role_id,
               rl.code AS role_code, rl.name AS role_name,
+              rl.can_manage_users, rl.can_manage_projects,
+              rl.can_edit_tasks, rl.can_view_reports,
               u.avatar_url, u.is_active, u.created_at::TEXT AS created_at
          FROM users u
          INNER JOIN roles rl ON rl.id = u.role_id
