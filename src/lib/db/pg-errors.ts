@@ -11,11 +11,24 @@ interface PgErrorLike {
 }
 
 const CONSTRAINT_MESSAGES: Record<string, string> = {
+  // Roles
+  chk_roles_code_len: "Кодът на ролята трябва да съдържа поне 2 символа.",
+  chk_roles_name_len: "Името на ролята трябва да съдържа поне 2 символа.",
+  roles_code_key: "Вече съществува роля с този код.",
+  roles_name_key: "Вече съществува роля с това име.",
+
+  // Skills
+  chk_skills_name_len: "Името на умението трябва да съдържа поне 2 символа.",
+  chk_skills_color_hex: "Цветът на умението трябва да е във валиден HEX формат.",
+  skills_name_key: "Вече съществува умение с това име.",
+
   // Users
-  chk_users_name_len: "Името на потребителя трябва да съдържа поне 2 символа.",
+  chk_users_first_name_len: "Името трябва да съдържа поне 2 символа.",
+  chk_users_last_name_len: "Фамилията трябва да съдържа поне 2 символа.",
   chk_users_email_format: "Моля, въведете валиден имейл адрес (напр. name@domain.com).",
-  chk_users_role_valid: "Избраната роля на потребителя е невалидна.",
+  chk_users_phone_format: "Моля, въведете валиден телефонен номер (напр. +359 888 123 456).",
   users_email_key: "Вече съществува потребител с този имейл адрес.",
+  users_role_id_fkey: "Избраната роля е невалидна или се използва от потребители.",
 
   // Projects
   chk_projects_name_len: "Името на проекта трябва да съдържа поне 2 символа.",
@@ -45,6 +58,7 @@ const CONSTRAINT_MESSAGES: Record<string, string> = {
   // Resources & Files
   chk_resources_name_len: "Името на ресурса трябва да съдържа поне 2 символа.",
   chk_resources_type_valid: "Избраният тип ресурс е невалиден.",
+  chk_resources_width_range: "Ширината на визуализация трябва да е между 0% и 100%.",
   chk_files_name_len: "Името на файла не може да бъде празно.",
   chk_files_url_valid: "URL адресът на файла трябва да започва с http://, https:// или /.",
   chk_files_size_nonneg: "Размерът на файла не може да бъде отрицателно число.",

@@ -2,11 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   archiveOrDeleteTask,
   getTaskById,
+  isUserAssignedToTask,
   restoreArchivedTask,
   saveTaskWithRelations,
   updateTaskStatusPosition,
 } from "@/lib/db/queries";
 import { AssignmentRole } from "@/types/database.types";
+import { requireRoles } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
 
@@ -36,10 +38,26 @@ export async function PATCH(
   req: NextRequest,
   { params }: { params: { id: string } }
 ) {
+  const auth = await requireRoles();
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const id = Number(params.id);
     if (!Number.isInteger(id)) {
       return NextResponse.json({ error: "Невалидно ID на задача" }, { status: 400 });
+    }
+
+    const canEditByRole = ["admin", "team_lead", "developer", "qa_engineer"].includes(
+      auth.user.role_code
+    );
+    if (!canEditByRole) {
+      const assigned = await isUserAssignedToTask(id, auth.user.id);
+      if (!assigned) {
+        return NextResponse.json(
+          { error: "Нямате права да редактирате задача, към която не сте назначен." },
+          { status: 403 }
+        );
+      }
     }
 
     const body = await req.json();
@@ -86,12 +104,17 @@ export async function DELETE(
   req: NextRequest,
   { params }: { params: { id: string } }
 ) {
+  const hardDelete = req.nextUrl.searchParams.get("hard") === "true";
+  const auth = await requireRoles(
+    hardDelete ? ["admin", "team_lead"] : ["admin", "team_lead", "developer", "qa_engineer"]
+  );
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const id = Number(params.id);
     if (!Number.isInteger(id)) {
       return NextResponse.json({ error: "Невалидно ID на задача" }, { status: 400 });
     }
-    const hardDelete = req.nextUrl.searchParams.get("hard") === "true";
     const result = await archiveOrDeleteTask(id, hardDelete);
     return NextResponse.json(result);
   } catch (err: unknown) {

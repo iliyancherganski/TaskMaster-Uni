@@ -6,27 +6,86 @@
 --   1NF: Всички колони съдържат атомарни стойности (няма масиви/CSV списъци);
 --        всяка таблица притежава първичен ключ (PRIMARY KEY).
 --   2NF: Всички неключови атрибути зависят пълно от целия първичен ключ
---        (вкл. при композитните ключове в task_tags и task_assignments).
---   3NF: Премахнати са транзитивните зависимости (напр. files сочи към
---        resources, а не дублира task_id; tasks сочи към projects и statuses).
+--        (вкл. при композитните ключове в task_tags, task_assignments, user_skills).
+--   3NF: Премахнати са транзитивните зависимости (напр. roles и skills са
+--        изнесени в отделни таблици; files сочи към resources, а не дублира task_id).
 --
--- Запазени и адаптирани таблици: 9 нормализирани таблици (всяка с >= 3 полета,
--- ясни PRIMARY KEY, FOREIGN KEY, NOT NULL, UNIQUE и CHECK ограничения).
+-- Таблици (12 нормализирани таблици, всяка с >= 3 полета, PK, FK, NOT NULL,
+-- UNIQUE и CHECK ограничения):
+--   roles, users, skills, user_skills, projects, statuses, tasks,
+--   tags, task_tags, task_assignments, resources, files
 -- ============================================================================
 
--- Изчистване при повторно изпълнение (в обратен ред на зависимостите)
 DROP TABLE IF EXISTS files CASCADE;
 DROP TABLE IF EXISTS resources CASCADE;
 DROP TABLE IF EXISTS task_assignments CASCADE;
 DROP TABLE IF EXISTS task_tags CASCADE;
 DROP TABLE IF EXISTS tags CASCADE;
 DROP TABLE IF EXISTS tasks CASCADE;
+DROP TABLE IF EXISTS user_skills CASCADE;
+DROP TABLE IF EXISTS skills CASCADE;
 DROP TABLE IF EXISTS users CASCADE;
+DROP TABLE IF EXISTS roles CASCADE;
 DROP TABLE IF EXISTS statuses CASCADE;
 DROP TABLE IF EXISTS projects CASCADE;
 
 -- ============================================================================
--- 1. Таблица: projects (Проекти) — 7 полета
+-- 1. Таблица: roles (Роли и права за достъп) — 5 полета
+-- ============================================================================
+CREATE TABLE roles (
+    id          SERIAL PRIMARY KEY,
+    code        VARCHAR(30) NOT NULL UNIQUE,
+    name        VARCHAR(60) NOT NULL UNIQUE,
+    description VARCHAR(255),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT chk_roles_code_len CHECK (LENGTH(TRIM(code)) >= 2),
+    CONSTRAINT chk_roles_name_len CHECK (LENGTH(TRIM(name)) >= 2)
+);
+
+-- ============================================================================
+-- 2. Таблица: users (Потребители със собствена автентикация, без auth.users) — 10 полета
+-- ============================================================================
+CREATE TABLE users (
+    id            SERIAL PRIMARY KEY,
+    first_name    VARCHAR(60) NOT NULL,
+    last_name     VARCHAR(60) NOT NULL,
+    email         VARCHAR(150) NOT NULL UNIQUE,
+    phone         VARCHAR(30) NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role_id       INTEGER NOT NULL REFERENCES roles(id) ON DELETE RESTRICT,
+    avatar_url    VARCHAR(500),
+    is_active     BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT chk_users_first_name_len CHECK (LENGTH(TRIM(first_name)) >= 2),
+    CONSTRAINT chk_users_last_name_len CHECK (LENGTH(TRIM(last_name)) >= 2),
+    CONSTRAINT chk_users_email_format CHECK (email ~* '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'),
+    CONSTRAINT chk_users_phone_format CHECK (phone ~ '^\+?[0-9\s\-()]{7,20}$')
+);
+
+-- ============================================================================
+-- 3. Таблица: skills (Умения: Frontend, Backend, QA, DB, Designer и т.н.) — 4 полета
+-- ============================================================================
+CREATE TABLE skills (
+    id         SERIAL PRIMARY KEY,
+    name       VARCHAR(50) NOT NULL UNIQUE,
+    color      VARCHAR(7) NOT NULL DEFAULT '#6366f1',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT chk_skills_name_len CHECK (LENGTH(TRIM(name)) >= 2),
+    CONSTRAINT chk_skills_color_hex CHECK (color ~ '^#[0-9A-Fa-f]{6}$')
+);
+
+-- ============================================================================
+-- 4. Таблица: user_skills (Междинна M:N таблица между users и skills) — 3 полета
+-- ============================================================================
+CREATE TABLE user_skills (
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    skill_id    INTEGER NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+    assigned_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (user_id, skill_id)
+);
+
+-- ============================================================================
+-- 5. Таблица: projects (Проекти) — 7 полета
 -- ============================================================================
 CREATE TABLE projects (
     id          SERIAL PRIMARY KEY,
@@ -40,7 +99,7 @@ CREATE TABLE projects (
 );
 
 -- ============================================================================
--- 2. Таблица: statuses (Статуси на задачите / Kanban колони) — 7 полета
+-- 6. Таблица: statuses (Статуси на задачите / Kanban колони) — 7 полета
 -- ============================================================================
 CREATE TABLE statuses (
     id          SERIAL PRIMARY KEY,
@@ -56,23 +115,7 @@ CREATE TABLE statuses (
 );
 
 -- ============================================================================
--- 3. Таблица: users (Потребители — самостоятелна таблица без auth.users) — 7 полета
--- ============================================================================
-CREATE TABLE users (
-    id          SERIAL PRIMARY KEY,
-    full_name   VARCHAR(100) NOT NULL,
-    email       VARCHAR(150) NOT NULL UNIQUE,
-    role        VARCHAR(30) NOT NULL DEFAULT 'developer',
-    avatar_url  VARCHAR(500),
-    is_active   BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CONSTRAINT chk_users_name_len CHECK (LENGTH(TRIM(full_name)) >= 2),
-    CONSTRAINT chk_users_email_format CHECK (email ~* '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'),
-    CONSTRAINT chk_users_role_valid CHECK (role IN ('admin', 'manager', 'developer', 'designer', 'qa'))
-);
-
--- ============================================================================
--- 4. Таблица: tasks (Задачи и йерархични подзадачи чрез parent_task_id) — 12 полета
+-- 7. Таблица: tasks (Задачи и йерархични подзадачи чрез parent_task_id) — 12 полета
 -- ============================================================================
 CREATE TABLE tasks (
     id             SERIAL PRIMARY KEY,
@@ -94,7 +137,7 @@ CREATE TABLE tasks (
 );
 
 -- ============================================================================
--- 5. Таблица: tags (Тагове за категоризация — заменя TaskTypes) — 4 полета
+-- 8. Таблица: tags (Тагове за категоризация) — 4 полета
 -- ============================================================================
 CREATE TABLE tags (
     id         SERIAL PRIMARY KEY,
@@ -106,7 +149,7 @@ CREATE TABLE tags (
 );
 
 -- ============================================================================
--- 6. Таблица: task_tags (Междинна M:N таблица между tasks и tags) — 3 полета
+-- 9. Таблица: task_tags (Междинна M:N таблица между tasks и tags) — 3 полета
 -- ============================================================================
 CREATE TABLE task_tags (
     task_id     INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -116,7 +159,7 @@ CREATE TABLE task_tags (
 );
 
 -- ============================================================================
--- 7. Таблица: task_assignments (Междинна M:N таблица между tasks и users) — 4 полета
+-- 10. Таблица: task_assignments (Междинна M:N таблица между tasks и users) — 4 полета
 -- ============================================================================
 CREATE TABLE task_assignments (
     task_id         INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -128,21 +171,23 @@ CREATE TABLE task_assignments (
 );
 
 -- ============================================================================
--- 8. Таблица: resources (Прикачени ресурси към задачи) — 6 полета
+-- 11. Таблица: resources (Прикачени ресурси към задачи) — 7 полета
 -- ============================================================================
 CREATE TABLE resources (
-    id            SERIAL PRIMARY KEY,
-    task_id       INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-    name          VARCHAR(150) NOT NULL,
-    resource_type VARCHAR(30) NOT NULL DEFAULT 'document',
-    description   VARCHAR(500),
-    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    id                SERIAL PRIMARY KEY,
+    task_id           INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    name              VARCHAR(150) NOT NULL,
+    resource_type     VARCHAR(30) NOT NULL DEFAULT 'file',
+    description       VARCHAR(500),
+    display_width_pct SMALLINT NOT NULL DEFAULT 100,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT chk_resources_name_len CHECK (LENGTH(TRIM(name)) >= 2),
-    CONSTRAINT chk_resources_type_valid CHECK (resource_type IN ('document', 'image', 'link', 'archive', 'other'))
+    CONSTRAINT chk_resources_type_valid CHECK (resource_type IN ('image', 'video', 'file', 'link')),
+    CONSTRAINT chk_resources_width_range CHECK (display_width_pct >= 0 AND display_width_pct <= 100)
 );
 
 -- ============================================================================
--- 9. Таблица: files (Файлове/линкове към ресурси — 1:N, чиста 3NF) — 7 полета
+-- 12. Таблица: files (Файлове/линкове към ресурси — 1:N, чиста 3NF) — 7 полета
 -- ============================================================================
 CREATE TABLE files (
     id           SERIAL PRIMARY KEY,
@@ -160,6 +205,8 @@ CREATE TABLE files (
 -- ============================================================================
 -- Индекси за производителност при JOIN, филтриране и сортиране
 -- ============================================================================
+CREATE INDEX idx_users_role_id        ON users(role_id);
+CREATE INDEX idx_user_skills_skill_id ON user_skills(skill_id);
 CREATE INDEX idx_tasks_project_id     ON tasks(project_id);
 CREATE INDEX idx_tasks_status_id      ON tasks(status_id);
 CREATE INDEX idx_tasks_parent_task_id ON tasks(parent_task_id);

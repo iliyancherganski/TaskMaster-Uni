@@ -1,10 +1,25 @@
 // ============================================================================
-// TaskMaster-Uni — TypeScript модели за 9-те нормализирани PostgreSQL таблици
+// TaskMaster-Uni — TypeScript модели за нормализираните PostgreSQL таблици
 // ============================================================================
 
-export type UserRole = "admin" | "manager" | "developer" | "designer" | "qa";
+export type RoleCode = "admin" | "team_lead" | "developer" | "qa_engineer" | "viewer" | string;
 export type AssignmentRole = "owner" | "assignee" | "reviewer";
-export type ResourceType = "document" | "image" | "link" | "archive" | "other";
+export type ResourceType = "image" | "video" | "file" | "link";
+
+export interface Role {
+  id: number;
+  code: RoleCode;
+  name: string;
+  description: string | null;
+  created_at: string;
+}
+
+export interface Skill {
+  id: number;
+  name: string;
+  color: string;
+  created_at: string;
+}
 
 export interface Project {
   id: number;
@@ -28,12 +43,18 @@ export interface Status {
 
 export interface User {
   id: number;
+  first_name: string;
+  last_name: string;
   full_name: string;
   email: string;
-  role: UserRole;
+  phone: string;
+  role_id: number;
+  role_code: RoleCode;
+  role_name: string;
   avatar_url: string | null;
   is_active: boolean;
   created_at: string;
+  skills: Skill[];
 }
 
 export interface Tag {
@@ -63,10 +84,9 @@ export interface TaskAssignment {
   user_id: number;
   assignment_role: AssignmentRole;
   assigned_at: string;
-  // Joined fields for display
   user_full_name?: string;
   user_email?: string;
-  user_role?: UserRole;
+  user_role?: string;
   user_avatar_url?: string | null;
   task_title?: string;
   project_name?: string;
@@ -76,7 +96,6 @@ export interface TaskTagLink {
   task_id: number;
   tag_id: number;
   assigned_at: string;
-  // Joined fields
   tag_name?: string;
   tag_color?: string;
   task_title?: string;
@@ -99,6 +118,7 @@ export interface ResourceWithFiles {
   name: string;
   resource_type: ResourceType;
   description: string | null;
+  display_width_pct: number;
   created_at: string;
   files: FileAttachment[];
 }
@@ -120,6 +140,8 @@ export interface BoardPayload {
   error?: string;
   projects: Project[];
   statuses: Status[];
+  roles: Role[];
+  skills: Skill[];
   users: User[];
   tags: Tag[];
   tasks: TaskWithDetails[];

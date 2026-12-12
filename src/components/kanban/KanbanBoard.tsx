@@ -34,6 +34,7 @@ interface KanbanBoardProps {
   onDeleteColumn: (statusId: number) => void;
   onAddColumn: () => void;
   onOpenSubtask: (subtask: TaskWithDetails) => void;
+  onSelectUser?: (userId: number) => void;
 }
 
 function parseTaskId(dndId: string): number | null {
@@ -61,6 +62,7 @@ export function KanbanBoard({
   onDeleteColumn,
   onAddColumn,
   onOpenSubtask,
+  onSelectUser,
 }: KanbanBoardProps) {
   const [activeTask, setActiveTask] = useState<TaskWithDetails | null>(null);
 
@@ -173,6 +175,7 @@ export function KanbanBoard({
               onEditColumn={onEditColumn}
               onDeleteColumn={onDeleteColumn}
               onOpenSubtask={onOpenSubtask}
+              onSelectUser={onSelectUser}
             />
           );
         })}

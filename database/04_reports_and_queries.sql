@@ -16,7 +16,7 @@ SELECT
     s.name                                                  AS status_name,
     t.due_date                                              AS due_date,
     t.is_archived                                           AS is_archived,
-    COALESCE(STRING_AGG(DISTINCT u.full_name, ', '), '—')   AS assignees,
+    COALESCE(STRING_AGG(DISTINCT (u.first_name || ' ' || u.last_name), ', '), '—')   AS assignees,
     COALESCE(STRING_AGG(DISTINCT tg.name, ', '), '—')       AS tags
 FROM tasks t
 INNER JOIN projects p          ON p.id = t.project_id
@@ -122,21 +122,23 @@ ORDER BY total_tasks DESC, p.name ASC;
 -- ----------------------------------------------------------------------------
 SELECT
     u.id                                                                     AS user_id,
-    u.full_name                                                              AS full_name,
+    (u.first_name || ' ' || u.last_name)                                     AS full_name,
     u.email                                                                  AS email,
-    u.role                                                                   AS role,
+    u.phone                                                                  AS phone,
+    rl.name                                                                  AS role,
     u.is_active                                                              AS is_active,
     COUNT(DISTINCT ta.task_id)                                               AS assigned_tasks_count,
     COUNT(DISTINCT CASE WHEN s.is_done = TRUE THEN ta.task_id END)           AS completed_tasks_count,
     COUNT(DISTINCT CASE WHEN ta.assignment_role = 'owner' THEN ta.task_id END) AS owner_tasks_count,
     MIN(CASE WHEN COALESCE(s.is_done, FALSE) = FALSE THEN t.due_date END)    AS next_due_date
 FROM users u
-LEFT JOIN task_assignments ta ON ta.user_id = u.id
-LEFT JOIN tasks t             ON t.id = ta.task_id AND t.is_archived = FALSE
-LEFT JOIN statuses s          ON s.id = t.status_id
+INNER JOIN roles rl           ON rl.id = u.role_id
+LEFT  JOIN task_assignments ta ON ta.user_id = u.id
+LEFT  JOIN tasks t             ON t.id = ta.task_id AND t.is_archived = FALSE
+LEFT  JOIN statuses s          ON s.id = t.status_id
 WHERE u.is_active = TRUE
-GROUP BY u.id, u.full_name, u.email, u.role, u.is_active
-ORDER BY assigned_tasks_count DESC, u.full_name ASC;
+GROUP BY u.id, u.first_name, u.last_name, u.email, u.phone, rl.name, u.is_active
+ORDER BY assigned_tasks_count DESC, u.first_name ASC;
 
 -- ----------------------------------------------------------------------------
 -- СПРАВКА 6: Просрочени, предстоящи и неразпределени задачи (Диапазон + NOT EXISTS)
@@ -149,7 +151,7 @@ SELECT
     s.name                                                             AS status_name,
     t.due_date                                                         AS due_date,
     (t.due_date - CURRENT_DATE)                                        AS days_remaining,
-    COALESCE(STRING_AGG(DISTINCT u.full_name, ', '), 'Няма отговорник') AS assignees
+    COALESCE(STRING_AGG(DISTINCT (u.first_name || ' ' || u.last_name), ', '), 'Няма отговорник') AS assignees
 FROM tasks t
 INNER JOIN projects p          ON p.id = t.project_id
 INNER JOIN statuses s          ON s.id = t.status_id

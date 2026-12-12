@@ -3,11 +3,12 @@
 import React, { useState } from "react";
 import {
   Project,
+  Role,
+  Skill,
   Status,
   Tag,
   TaskWithDetails,
   User,
-  UserRole,
 } from "@/types/database.types";
 import { api } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,7 @@ import {
 import {
   Users as UsersIcon,
   Tag as TagIcon,
+  Sparkles,
   ArchiveRestore,
   Trash2,
   Plus,
@@ -31,33 +33,61 @@ import {
 } from "lucide-react";
 
 interface AdminCrudViewProps {
+  canManageUsers: boolean;
   users: User[];
+  roles: Role[];
+  skills: Skill[];
   tags: Tag[];
   projects: Project[];
   statuses: Status[];
   allTasks: TaskWithDetails[];
   archivedTasks: TaskWithDetails[];
   onRefresh: () => Promise<void>;
+  onSelectUser?: (userId: number) => void;
 }
 
 export function AdminCrudView({
+  canManageUsers,
   users,
+  roles,
+  skills,
   tags,
   archivedTasks,
   onRefresh,
+  onSelectUser,
 }: AdminCrudViewProps) {
-  const [subTab, setSubTab] = useState<"users" | "tags" | "archived">("users");
+  const [subTab, setSubTab] = useState<"users" | "skills" | "tags" | "archived">(
+    canManageUsers ? "users" : "skills"
+  );
   const [error, setError] = useState<string | null>(null);
 
   // Users CRUD state
-  const [newUserName, setNewUserName] = useState("");
+  const [newFirstName, setNewFirstName] = useState("");
+  const [newLastName, setNewLastName] = useState("");
   const [newUserEmail, setNewUserEmail] = useState("");
-  const [newUserRole, setNewUserRole] = useState<UserRole>("developer");
+  const [newUserPhone, setNewUserPhone] = useState("+359 888 ");
+  const [newUserPassword, setNewUserPassword] = useState("123456");
+  const [newUserRoleId, setNewUserRoleId] = useState(
+    String(roles.find((r) => r.code === "developer")?.id || roles[0]?.id || 3)
+  );
+  const [newUserSkillIds, setNewUserSkillIds] = useState<number[]>([]);
+
   const [editingUserId, setEditingUserId] = useState<number | null>(null);
-  const [editUserName, setEditUserName] = useState("");
+  const [editFirstName, setEditFirstName] = useState("");
+  const [editLastName, setEditLastName] = useState("");
   const [editUserEmail, setEditUserEmail] = useState("");
-  const [editUserRole, setEditUserRole] = useState<UserRole>("developer");
+  const [editUserPhone, setEditUserPhone] = useState("");
+  const [editUserPassword, setEditUserPassword] = useState("");
+  const [editUserRoleId, setEditUserRoleId] = useState("");
   const [editUserActive, setEditUserActive] = useState(true);
+  const [editUserSkillIds, setEditUserSkillIds] = useState<number[]>([]);
+
+  // Skills CRUD state
+  const [newSkillName, setNewSkillName] = useState("");
+  const [newSkillColor, setNewSkillColor] = useState("#6366f1");
+  const [editingSkillId, setEditingSkillId] = useState<number | null>(null);
+  const [editSkillName, setEditSkillName] = useState("");
+  const [editSkillColor, setEditSkillColor] = useState("#6366f1");
 
   // Tags CRUD state
   const [newTagName, setNewTagName] = useState("");
@@ -76,29 +106,37 @@ export function AdminCrudView({
     }
   };
 
+  const toggleId = (list: number[], id: number) =>
+    list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+
+  const tabs: { id: "users" | "skills" | "tags" | "archived"; label: string; icon: React.ComponentType<{ className?: string }>; visible: boolean }[] = [
+    { id: "users", label: `Потребители (${users.length})`, icon: UsersIcon, visible: canManageUsers },
+    { id: "skills", label: `Умения (${skills.length})`, icon: Sparkles, visible: true },
+    { id: "tags", label: `Тагове (${tags.length})`, icon: TagIcon, visible: true },
+    { id: "archived", label: `Архивирани задачи (${archivedTasks.length})`, icon: ArchiveRestore, visible: true },
+  ];
+
   return (
     <div className="space-y-4 py-4">
       <div className="flex flex-wrap items-center gap-2 border-b pb-3">
-        {[
-          { id: "users", label: `Потребители (${users.length})`, icon: UsersIcon },
-          { id: "tags", label: `Тагове (${tags.length})`, icon: TagIcon },
-          { id: "archived", label: `Архивирани задачи (${archivedTasks.length})`, icon: ArchiveRestore },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          return (
-            <Button
-              key={tab.id}
-              type="button"
-              size="sm"
-              variant={subTab === tab.id ? "default" : "outline"}
-              className="h-8 text-xs gap-1.5"
-              onClick={() => setSubTab(tab.id as typeof subTab)}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              {tab.label}
-            </Button>
-          );
-        })}
+        {tabs
+          .filter((t) => t.visible)
+          .map((tab) => {
+            const Icon = tab.icon;
+            return (
+              <Button
+                key={tab.id}
+                type="button"
+                size="sm"
+                variant={subTab === tab.id ? "default" : "outline"}
+                className="h-8 text-xs gap-1.5"
+                onClick={() => setSubTab(tab.id)}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {tab.label}
+              </Button>
+            );
+          })}
       </div>
 
       {error && (
@@ -107,32 +145,73 @@ export function AdminCrudView({
         </div>
       )}
 
-      {/* TAB 1: USERS */}
-      {subTab === "users" && (
+      {/* TAB 1: USERS (Administrator only) */}
+      {subTab === "users" && canManageUsers && (
         <div className="space-y-4">
           <div className="rounded-2xl border bg-card p-4 space-y-3">
             <h3 className="text-sm font-bold">Добави потребител</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-              <Input placeholder="Име и фамилия *" value={newUserName} onChange={(e) => setNewUserName(e.target.value)} className="h-8 text-xs" />
-              <Input placeholder="Email *" value={newUserEmail} onChange={(e) => setNewUserEmail(e.target.value)} className="h-8 text-xs" />
-              <Select value={newUserRole} onValueChange={(v) => setNewUserRole(v as UserRole)}>
-                <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+            <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+              <Input placeholder="Име *" value={newFirstName} onChange={(e) => setNewFirstName(e.target.value)} className="h-8 text-xs" />
+              <Input placeholder="Фамилия *" value={newLastName} onChange={(e) => setNewLastName(e.target.value)} className="h-8 text-xs" />
+              <Input placeholder="Имейл *" value={newUserEmail} onChange={(e) => setNewUserEmail(e.target.value)} className="h-8 text-xs" />
+              <Input placeholder="Телефон *" value={newUserPhone} onChange={(e) => setNewUserPhone(e.target.value)} className="h-8 text-xs" />
+              <Input type="password" placeholder="Парола (мин. 6) *" value={newUserPassword} onChange={(e) => setNewUserPassword(e.target.value)} className="h-8 text-xs" />
+              <Select value={newUserRoleId} onValueChange={setNewUserRoleId}>
+                <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Роля" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="admin">admin</SelectItem>
-                  <SelectItem value="manager">manager</SelectItem>
-                  <SelectItem value="developer">developer</SelectItem>
-                  <SelectItem value="designer">designer</SelectItem>
-                  <SelectItem value="qa">qa</SelectItem>
+                  {roles.map((r) => (
+                    <SelectItem key={r.id} value={String(r.id)}>{r.name}</SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-medium text-muted-foreground mr-1">Умения:</span>
+                {skills.map((sk) => {
+                  const active = newUserSkillIds.includes(sk.id);
+                  return (
+                    <button
+                      type="button"
+                      key={sk.id}
+                      onClick={() => setNewUserSkillIds((prev) => toggleId(prev, sk.id))}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border cursor-pointer transition-all ${
+                        active ? "ring-2 ring-primary/40" : "opacity-60 hover:opacity-100"
+                      }`}
+                      style={{
+                        backgroundColor: active ? `${sk.color}20` : "transparent",
+                        borderColor: `${sk.color}55`,
+                        color: sk.color,
+                      }}
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: sk.color }} />
+                      {sk.name}
+                    </button>
+                  );
+                })}
+              </div>
+
               <Button
                 size="sm"
-                className="h-8 text-xs gap-1"
+                className="h-8 text-xs gap-1 shrink-0"
                 onClick={() =>
                   runAction(async () => {
-                    await api.createUser({ full_name: newUserName, email: newUserEmail, role: newUserRole });
-                    setNewUserName("");
+                    await api.createUser({
+                      first_name: newFirstName,
+                      last_name: newLastName,
+                      email: newUserEmail,
+                      phone: newUserPhone,
+                      password: newUserPassword,
+                      role_id: Number(newUserRoleId),
+                      skill_ids: newUserSkillIds,
+                    });
+                    setNewFirstName("");
+                    setNewLastName("");
                     setNewUserEmail("");
+                    setNewUserPhone("+359 888 ");
+                    setNewUserPassword("123456");
+                    setNewUserSkillIds([]);
                   })
                 }
               >
@@ -141,63 +220,264 @@ export function AdminCrudView({
             </div>
           </div>
 
-          <div className="rounded-2xl border bg-card overflow-hidden">
+          <div className="rounded-2xl border bg-card overflow-x-auto">
             <table className="w-full text-xs text-left">
               <thead className="bg-muted/50 border-b text-[11px] uppercase text-muted-foreground">
                 <tr>
-                  <th className="px-3.5 py-2.5">ID</th>
-                  <th className="px-3.5 py-2.5">Име</th>
-                  <th className="px-3.5 py-2.5">Email</th>
+                  <th className="px-3.5 py-2.5">Име и фамилия</th>
+                  <th className="px-3.5 py-2.5">Имейл</th>
+                  <th className="px-3.5 py-2.5">Телефон</th>
                   <th className="px-3.5 py-2.5">Роля</th>
+                  <th className="px-3.5 py-2.5">Умения</th>
                   <th className="px-3.5 py-2.5">Активен</th>
                   <th className="px-3.5 py-2.5 text-right">Действия</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {users.map((u) => (
-                  <tr key={u.id} className="hover:bg-muted/20">
-                    <td className="px-3.5 py-2 font-mono">#{u.id}</td>
+                {users.map((u) => {
+                  const isEditing = editingUserId === u.id;
+                  return (
+                    <tr key={u.id} className="hover:bg-muted/20">
+                      <td className="px-3.5 py-2">
+                        {isEditing ? (
+                          <div className="flex gap-1">
+                            <Input value={editFirstName} onChange={(e) => setEditFirstName(e.target.value)} className="h-7 text-xs w-24" placeholder="Име" />
+                            <Input value={editLastName} onChange={(e) => setEditLastName(e.target.value)} className="h-7 text-xs w-24" placeholder="Фамилия" />
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onSelectUser?.(u.id)}
+                            className="font-medium text-left hover:text-primary hover:underline cursor-pointer"
+                            title="Отвори профила на потребителя"
+                          >
+                            {u.full_name}
+                          </button>
+                        )}
+                      </td>
+                      <td className="px-3.5 py-2">
+                        {isEditing ? (
+                          <div className="space-y-1">
+                            <Input value={editUserEmail} onChange={(e) => setEditUserEmail(e.target.value)} className="h-7 text-xs" />
+                            <Input
+                              type="password"
+                              value={editUserPassword}
+                              onChange={(e) => setEditUserPassword(e.target.value)}
+                              placeholder="Нова парола (по избор)"
+                              className="h-7 text-[11px]"
+                            />
+                          </div>
+                        ) : (
+                          u.email
+                        )}
+                      </td>
+                      <td className="px-3.5 py-2 font-mono text-[11px]">
+                        {isEditing ? (
+                          <Input value={editUserPhone} onChange={(e) => setEditUserPhone(e.target.value)} className="h-7 text-xs w-36" />
+                        ) : (
+                          u.phone
+                        )}
+                      </td>
+                      <td className="px-3.5 py-2">
+                        {isEditing ? (
+                          <Select value={editUserRoleId} onValueChange={setEditUserRoleId}>
+                            <SelectTrigger className="h-7 text-xs w-32"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              {roles.map((r) => (
+                                <SelectItem key={r.id} value={String(r.id)}>{r.name}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-primary/10 text-primary font-semibold text-[11px]">
+                            {u.role_name}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3.5 py-2">
+                        {isEditing ? (
+                          <div className="flex flex-wrap gap-1 max-w-[220px]">
+                            {skills.map((sk) => {
+                              const active = editUserSkillIds.includes(sk.id);
+                              return (
+                                <button
+                                  type="button"
+                                  key={sk.id}
+                                  onClick={() => setEditUserSkillIds((prev) => toggleId(prev, sk.id))}
+                                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-medium border cursor-pointer ${
+                                    active ? "ring-1 ring-primary" : "opacity-45"
+                                  }`}
+                                  style={{
+                                    backgroundColor: active ? `${sk.color}20` : "transparent",
+                                    borderColor: `${sk.color}55`,
+                                    color: sk.color,
+                                  }}
+                                >
+                                  {sk.name}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : u.skills && u.skills.length > 0 ? (
+                          <div className="flex flex-wrap gap-1">
+                            {u.skills.map((sk) => (
+                              <span
+                                key={sk.id}
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold border"
+                                style={{
+                                  backgroundColor: `${sk.color}15`,
+                                  borderColor: `${sk.color}40`,
+                                  color: sk.color,
+                                }}
+                              >
+                                {sk.name}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
+                      <td className="px-3.5 py-2">
+                        {isEditing ? (
+                          <input type="checkbox" checked={editUserActive} onChange={(e) => setEditUserActive(e.target.checked)} />
+                        ) : u.is_active ? (
+                          <span className="text-emerald-600 font-semibold">Да</span>
+                        ) : (
+                          <span className="text-muted-foreground">Не</span>
+                        )}
+                      </td>
+                      <td className="px-3.5 py-2 text-right space-x-1 whitespace-nowrap">
+                        {isEditing ? (
+                          <>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-7 w-7 text-emerald-600"
+                              onClick={() =>
+                                runAction(async () => {
+                                  await api.updateUser(u.id, {
+                                    first_name: editFirstName,
+                                    last_name: editLastName,
+                                    email: editUserEmail,
+                                    phone: editUserPhone,
+                                    password: editUserPassword || undefined,
+                                    role_id: Number(editUserRoleId),
+                                    is_active: editUserActive,
+                                    skill_ids: editUserSkillIds,
+                                  });
+                                  setEditingUserId(null);
+                                  setEditUserPassword("");
+                                })
+                              }
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setEditingUserId(null)}>
+                              <X className="h-3.5 w-3.5" />
+                            </Button>
+                          </>
+                        ) : (
+                          <>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-7 w-7"
+                              onClick={() => {
+                                setEditingUserId(u.id);
+                                setEditFirstName(u.first_name);
+                                setEditLastName(u.last_name);
+                                setEditUserEmail(u.email);
+                                setEditUserPhone(u.phone);
+                                setEditUserPassword("");
+                                setEditUserRoleId(String(u.role_id));
+                                setEditUserActive(u.is_active);
+                                setEditUserSkillIds((u.skills || []).map((s) => s.id));
+                              }}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-7 w-7 text-destructive"
+                              onClick={() => {
+                                if (confirm(`Изтриване на потребител ${u.full_name}?`)) {
+                                  runAction(() => api.deleteUser(u.id).then(() => {}));
+                                }
+                              }}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: SKILLS */}
+      {subTab === "skills" && (
+        <div className="space-y-4">
+          <div className="rounded-2xl border bg-card p-4 space-y-3">
+            <h3 className="text-sm font-bold">Добави умение (Skill)</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <Input placeholder="напр. Frontend, Backend, QA, DB..." value={newSkillName} onChange={(e) => setNewSkillName(e.target.value)} className="h-8 text-xs" />
+              <div className="flex items-center gap-2">
+                <input type="color" value={newSkillColor} onChange={(e) => setNewSkillColor(e.target.value)} className="h-8 w-12 rounded border" />
+                <span className="font-mono text-xs">{newSkillColor}</span>
+              </div>
+              <Button
+                size="sm"
+                className="h-8 text-xs gap-1"
+                onClick={() =>
+                  runAction(async () => {
+                    await api.createSkill({ name: newSkillName, color: newSkillColor });
+                    setNewSkillName("");
+                  })
+                }
+              >
+                <Plus className="h-3.5 w-3.5" /> Добави умение
+              </Button>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border bg-card overflow-hidden">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-muted/50 border-b text-[11px] uppercase text-muted-foreground">
+                <tr>
+                  <th className="px-3.5 py-2.5">Умение</th>
+                  <th className="px-3.5 py-2.5">Цвят</th>
+                  <th className="px-3.5 py-2.5 text-right">Действия</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {skills.map((sk) => (
+                  <tr key={sk.id}>
                     <td className="px-3.5 py-2">
-                      {editingUserId === u.id ? (
-                        <Input value={editUserName} onChange={(e) => setEditUserName(e.target.value)} className="h-7 text-xs" />
+                      {editingSkillId === sk.id ? (
+                        <Input value={editSkillName} onChange={(e) => setEditSkillName(e.target.value)} className="h-7 text-xs" />
                       ) : (
-                        <span className="font-medium">{u.full_name}</span>
+                        <span className="inline-flex items-center gap-1.5 font-semibold" style={{ color: sk.color }}>
+                          <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: sk.color }} />
+                          {sk.name}
+                        </span>
                       )}
                     </td>
-                    <td className="px-3.5 py-2">
-                      {editingUserId === u.id ? (
-                        <Input value={editUserEmail} onChange={(e) => setEditUserEmail(e.target.value)} className="h-7 text-xs" />
+                    <td className="px-3.5 py-2 font-mono">
+                      {editingSkillId === sk.id ? (
+                        <input type="color" value={editSkillColor} onChange={(e) => setEditSkillColor(e.target.value)} />
                       ) : (
-                        u.email
-                      )}
-                    </td>
-                    <td className="px-3.5 py-2">
-                      {editingUserId === u.id ? (
-                        <Select value={editUserRole} onValueChange={(v) => setEditUserRole(v as UserRole)}>
-                          <SelectTrigger className="h-7 text-xs w-28"><SelectValue /></SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="admin">admin</SelectItem>
-                            <SelectItem value="manager">manager</SelectItem>
-                            <SelectItem value="developer">developer</SelectItem>
-                            <SelectItem value="designer">designer</SelectItem>
-                            <SelectItem value="qa">qa</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded bg-muted font-mono text-[11px]">{u.role}</span>
-                      )}
-                    </td>
-                    <td className="px-3.5 py-2">
-                      {editingUserId === u.id ? (
-                        <input type="checkbox" checked={editUserActive} onChange={(e) => setEditUserActive(e.target.checked)} />
-                      ) : u.is_active ? (
-                        <span className="text-emerald-600 font-semibold">Да</span>
-                      ) : (
-                        <span className="text-muted-foreground">Не</span>
+                        sk.color
                       )}
                     </td>
                     <td className="px-3.5 py-2 text-right space-x-1">
-                      {editingUserId === u.id ? (
+                      {editingSkillId === sk.id ? (
                         <>
                           <Button
                             size="icon"
@@ -205,19 +485,14 @@ export function AdminCrudView({
                             className="h-7 w-7 text-emerald-600"
                             onClick={() =>
                               runAction(async () => {
-                                await api.updateUser(u.id, {
-                                  full_name: editUserName,
-                                  email: editUserEmail,
-                                  role: editUserRole,
-                                  is_active: editUserActive,
-                                });
-                                setEditingUserId(null);
+                                await api.updateSkill(sk.id, { name: editSkillName, color: editSkillColor });
+                                setEditingSkillId(null);
                               })
                             }
                           >
                             <Check className="h-3.5 w-3.5" />
                           </Button>
-                          <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setEditingUserId(null)}>
+                          <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setEditingSkillId(null)}>
                             <X className="h-3.5 w-3.5" />
                           </Button>
                         </>
@@ -228,11 +503,9 @@ export function AdminCrudView({
                             variant="ghost"
                             className="h-7 w-7"
                             onClick={() => {
-                              setEditingUserId(u.id);
-                              setEditUserName(u.full_name);
-                              setEditUserEmail(u.email);
-                              setEditUserRole(u.role);
-                              setEditUserActive(u.is_active);
+                              setEditingSkillId(sk.id);
+                              setEditSkillName(sk.name);
+                              setEditSkillColor(sk.color);
                             }}
                           >
                             <Pencil className="h-3.5 w-3.5" />
@@ -242,8 +515,8 @@ export function AdminCrudView({
                             variant="ghost"
                             className="h-7 w-7 text-destructive"
                             onClick={() => {
-                              if (confirm(`Изтриване на потребител ${u.full_name}?`)) {
-                                runAction(() => api.deleteUser(u.id).then(() => {}));
+                              if (confirm(`Изтриване на умение ${sk.name}?`)) {
+                                runAction(() => api.deleteSkill(sk.id).then(() => {}));
                               }
                             }}
                           >
@@ -260,7 +533,7 @@ export function AdminCrudView({
         </div>
       )}
 
-      {/* TAB 2: TAGS */}
+      {/* TAB 3: TAGS */}
       {subTab === "tags" && (
         <div className="space-y-4">
           <div className="rounded-2xl border bg-card p-4 space-y-3">
@@ -290,7 +563,6 @@ export function AdminCrudView({
             <table className="w-full text-xs text-left">
               <thead className="bg-muted/50 border-b text-[11px] uppercase text-muted-foreground">
                 <tr>
-                  <th className="px-3.5 py-2.5">ID</th>
                   <th className="px-3.5 py-2.5">Таг</th>
                   <th className="px-3.5 py-2.5">Цвят</th>
                   <th className="px-3.5 py-2.5 text-right">Действия</th>
@@ -299,7 +571,6 @@ export function AdminCrudView({
               <tbody className="divide-y">
                 {tags.map((tg) => (
                   <tr key={tg.id}>
-                    <td className="px-3.5 py-2 font-mono">#{tg.id}</td>
                     <td className="px-3.5 py-2">
                       {editingTagId === tg.id ? (
                         <Input value={editTagName} onChange={(e) => setEditTagName(e.target.value)} className="h-7 text-xs" />
@@ -326,10 +597,7 @@ export function AdminCrudView({
                             className="h-7 w-7 text-emerald-600"
                             onClick={() =>
                               runAction(async () => {
-                                await api.updateTag(tg.id, {
-                                  name: editTagName,
-                                  color: editTagColor,
-                                });
+                                await api.updateTag(tg.id, { name: editTagName, color: editTagColor });
                                 setEditingTagId(null);
                               })
                             }
@@ -377,7 +645,7 @@ export function AdminCrudView({
         </div>
       )}
 
-      {/* TAB 3: ARCHIVED TASKS */}
+      {/* TAB 4: ARCHIVED TASKS */}
       {subTab === "archived" && (
         <div className="rounded-2xl border bg-card overflow-hidden">
           <table className="w-full text-xs text-left">

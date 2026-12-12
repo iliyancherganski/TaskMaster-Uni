@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import {
   Project,
   ReportResponse,
+  Role,
   Status,
   Tag,
   User,
@@ -41,7 +42,9 @@ const COLUMN_LABELS: Record<string, string> = {
   tag_name: "Таг",
   full_name: "Потребител",
   email: "Имейл",
+  phone: "Телефон",
   role: "Роля",
+  skills: "Умения",
   is_active: "Статус",
   is_archived: "Архив",
   due_date: "Краен срок",
@@ -108,6 +111,7 @@ function formatFileSize(kb: unknown): string {
 interface ReportsViewProps {
   projects: Project[];
   statuses: Status[];
+  roles: Role[];
   users: User[];
   tags: Tag[];
   onOpenTaskById?: (taskId: number) => void;
@@ -240,7 +244,7 @@ const REPORTS: ReportDef[] = [
   },
 ];
 
-export function ReportsView({ projects, statuses, users, tags, onOpenTaskById }: ReportsViewProps) {
+export function ReportsView({ projects, statuses, roles, users, tags, onOpenTaskById }: ReportsViewProps) {
   const [activeId, setActiveId] = useState<string>(REPORTS[0].id);
   const [sortBy, setSortBy] = useState<string>(REPORTS[0].defaultSort);
   const [sortDir, setSortDir] = useState<"ASC" | "DESC">(REPORTS[0].defaultDir);
@@ -750,11 +754,11 @@ export function ReportsView({ projects, statuses, users, tags, onOpenTaskById }:
                     <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">Всички роли</SelectItem>
-                      <SelectItem value="admin">admin</SelectItem>
-                      <SelectItem value="manager">manager</SelectItem>
-                      <SelectItem value="developer">developer</SelectItem>
-                      <SelectItem value="designer">designer</SelectItem>
-                      <SelectItem value="qa">qa</SelectItem>
+                      {roles.map((r) => (
+                        <SelectItem key={r.id} value={r.code}>
+                          {r.name}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
@@ -786,11 +790,10 @@ export function ReportsView({ projects, statuses, users, tags, onOpenTaskById }:
                     <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">Всички типове</SelectItem>
-                      <SelectItem value="document">document</SelectItem>
-                      <SelectItem value="image">image</SelectItem>
-                      <SelectItem value="link">link</SelectItem>
-                      <SelectItem value="archive">archive</SelectItem>
-                      <SelectItem value="other">other</SelectItem>
+                      <SelectItem value="image">Снимки (image)</SelectItem>
+                      <SelectItem value="video">Видеа (video)</SelectItem>
+                      <SelectItem value="file">Файлове (file)</SelectItem>
+                      <SelectItem value="link">Линкове (link)</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>

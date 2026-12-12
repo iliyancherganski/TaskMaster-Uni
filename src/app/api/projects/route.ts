@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createProject, listProjects } from "@/lib/db/queries";
+import { requireRoles } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +17,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await requireRoles(["admin", "team_lead"]);
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const body = await req.json();
     const created = await createProject({

@@ -2,18 +2,21 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { Sidebar, AppSection } from "@/components/navbar/Sidebar";
+import { AuthScreen } from "@/components/auth/AuthScreen";
 import { KanbanFilterBar } from "@/components/filters/KanbanFilterBar";
 import { KanbanBoard } from "@/components/kanban/KanbanBoard";
 import { FolderExplorerView } from "@/components/explorer/FolderExplorerView";
 import { ReportsView } from "@/components/reports/ReportsView";
-import { ProceduresView } from "@/components/procedures/ProceduresView";
 import { AdminCrudView } from "@/components/admin/AdminCrudView";
 import { TaskModal } from "@/components/tasks/TaskModal";
 import { ColumnModal } from "@/components/kanban/ColumnModal";
 import { ProjectModal } from "@/components/projects/ProjectModal";
+import { UserProfileModal } from "@/components/users/UserProfileModal";
 import { Button } from "@/components/ui/button";
 import {
   Project,
+  Role,
+  Skill,
   Status,
   Tag,
   TaskWithDetails,
@@ -23,6 +26,12 @@ import { api } from "@/lib/api-client";
 import { Database, Loader2, RefreshCw } from "lucide-react";
 
 export default function TaskMasterUniPage() {
+  // Auth state
+  const [authChecked, setAuthChecked] = useState(false);
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [authSkills, setAuthSkills] = useState<Skill[]>([]);
+
+  // DB & board state
   const [connected, setConnected] = useState(false);
   const [dbName, setDbName] = useState<string | undefined>();
   const [pgVersion, setPgVersion] = useState<string | undefined>();
@@ -31,6 +40,8 @@ export default function TaskMasterUniPage() {
 
   const [projects, setProjects] = useState<Project[]>([]);
   const [statuses, setStatuses] = useState<Status[]>([]);
+  const [roles, setRoles] = useState<Role[]>([]);
+  const [skills, setSkills] = useState<Skill[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
   const [tasks, setTasks] = useState<TaskWithDetails[]>([]);
@@ -65,7 +76,40 @@ export default function TaskMasterUniPage() {
   const [isProjectModalOpen, setIsProjectModalOpen] = useState(false);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
 
+  const [selectedProfileUserId, setSelectedProfileUserId] = useState<number | null>(null);
+  const selectedProfileUser = useMemo(() => {
+    if (selectedProfileUserId === null) return null;
+    if (currentUser && currentUser.id === selectedProfileUserId) {
+      return users.find((u) => u.id === selectedProfileUserId) || currentUser;
+    }
+    return users.find((u) => u.id === selectedProfileUserId) || null;
+  }, [selectedProfileUserId, users, currentUser]);
+
+  // RBAC permissions derived from currentUser.role_code
+  const roleCode = currentUser?.role_code || "viewer";
+  const canManageUsers = roleCode === "admin";
+  const canManageProjects = roleCode === "admin" || roleCode === "team_lead";
+  const canAccessAdmin = roleCode === "admin" || roleCode === "team_lead";
+  const canEditTasks = roleCode !== "viewer";
+
+  // Check active session on mount
+  useEffect(() => {
+    api
+      .getMe()
+      .then((res) => {
+        setCurrentUser(res.user);
+        setAuthSkills(res.skills || []);
+      })
+      .catch(() => {
+        setCurrentUser(null);
+      })
+      .finally(() => {
+        setAuthChecked(true);
+      });
+  }, []);
+
   const loadData = useCallback(async () => {
+    if (!currentUser) return;
     try {
       const data = await api.getBoard({
         projectId: selectedProjectId,
@@ -80,6 +124,8 @@ export default function TaskMasterUniPage() {
       setDbError(data.error);
       setProjects(data.projects || []);
       setStatuses(data.statuses || []);
+      setRoles(data.roles || []);
+      setSkills(data.skills || []);
       setUsers(data.users || []);
       setTags(data.tags || []);
       setTasks(data.tasks || []);
@@ -91,11 +137,20 @@ export default function TaskMasterUniPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [selectedProjectId, selectedAssigneeId, selectedTagId, debouncedSearch, includeArchived]);
+  }, [currentUser, selectedProjectId, selectedAssigneeId, selectedTagId, debouncedSearch, includeArchived]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    if (currentUser) {
+      loadData();
+    }
+  }, [currentUser, loadData]);
+
+  const handleLogout = async () => {
+    await api.logout();
+    setCurrentUser(null);
+    setCurrentSection("board");
+    setIsLoading(true);
+  };
 
   const currentProject = useMemo(
     () =>
@@ -110,8 +165,12 @@ export default function TaskMasterUniPage() {
     return tasks.filter((t) => doneIds.has(t.status_id)).length;
   }, [tasks, statuses]);
 
-  // Task handlers — при "Нова задача" parentTaskId е null; при "Нова подзадача" се задава автоматично!
+  // Task handlers
   const handleOpenCreateTask = (statusId?: number, parentTaskId?: number) => {
+    if (!canEditTasks) {
+      alert("Вашата роля (Viewer) е само за преглед.");
+      return;
+    }
     setEditingTask(null);
     setDefaultStatusId(statusId ?? statuses[0]?.id);
     setDefaultParentTaskId(parentTaskId ?? null);
@@ -119,6 +178,10 @@ export default function TaskMasterUniPage() {
   };
 
   const handleCreateSubtask = (parentTask: TaskWithDetails) => {
+    if (!canEditTasks) {
+      alert("Вашата роля (Viewer) е само за преглед.");
+      return;
+    }
     setEditingTask(null);
     setDefaultStatusId(parentTask.status_id || statuses[0]?.id);
     setDefaultParentTaskId(parentTask.id);
@@ -143,14 +206,22 @@ export default function TaskMasterUniPage() {
 
   const handleArchiveTask = async (taskId: number) => {
     if (!confirm("Архивиране на задачата?")) return;
-    await api.deleteOrArchiveTask(taskId, false);
-    await loadData();
+    try {
+      await api.deleteOrArchiveTask(taskId, false);
+      await loadData();
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : "Грешка при архивиране");
+    }
   };
 
   const handleDeleteTask = async (taskId: number) => {
     if (!confirm("Окончателно изтриване на задачата и подзадачите ѝ?")) return;
-    await api.deleteOrArchiveTask(taskId, true);
-    await loadData();
+    try {
+      await api.deleteOrArchiveTask(taskId, true);
+      await loadData();
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : "Грешка при изтриване");
+    }
   };
 
   // Column (Status) handlers
@@ -199,10 +270,37 @@ export default function TaskMasterUniPage() {
     if (!confirm(`Изтриване на проект „${proj.name}“ и всички негови задачи?`)) {
       return;
     }
-    await api.deleteProject(proj.id);
-    setSelectedProjectId("all");
-    await loadData();
+    try {
+      await api.deleteProject(proj.id);
+      setSelectedProjectId("all");
+      await loadData();
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : "Грешка при изтриване на проект");
+    }
   };
+
+  if (!authChecked) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background">
+        <div className="flex flex-col items-center gap-3 text-muted-foreground">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+          <p className="text-xs font-medium">Проверка на сесията...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <AuthScreen
+        availableSkills={authSkills}
+        onAuthenticated={(user) => {
+          setCurrentUser(user);
+          setIsLoading(true);
+        }}
+      />
+    );
+  }
 
   if (isLoading) {
     return (
@@ -218,6 +316,8 @@ export default function TaskMasterUniPage() {
   return (
     <div className="min-h-screen flex bg-background text-foreground">
       <Sidebar
+        currentUser={currentUser}
+        onLogout={handleLogout}
         connected={connected}
         dbName={dbName}
         pgVersion={pgVersion}
@@ -237,6 +337,9 @@ export default function TaskMasterUniPage() {
         onDeleteProject={handleDeleteProject}
         currentSection={currentSection}
         onSectionChange={setCurrentSection}
+        canManageProjects={canManageProjects}
+        canAccessAdmin={canAccessAdmin}
+        onSelectUser={(userId) => setSelectedProfileUserId(userId)}
       />
 
       <main className="flex-1 min-w-0 px-4 sm:px-6 pb-8 overflow-x-hidden">
@@ -249,7 +352,7 @@ export default function TaskMasterUniPage() {
               <div>
                 <h2 className="text-base font-bold">Няма активна връзка към PostgreSQL</h2>
                 <p className="text-xs text-muted-foreground">
-                  Приложението използва чисти SQL заявки чрез <code>pg</code> без ORM. Стартирайте PostgreSQL и изпълнете SQL скриптовете:
+                  Стартирайте PostgreSQL и изпълнете SQL скриптовете:
                 </p>
               </div>
             </div>
@@ -286,7 +389,7 @@ psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql`}
                       {currentProject ? currentProject.name : "Всички проекти"}
                     </h1>
                     {currentProject?.is_archived && (
-                      <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                      <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
                         Архивиран
                       </span>
                     )}
@@ -304,6 +407,7 @@ psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql`}
                 </div>
 
                 <KanbanFilterBar
+                  currentUser={currentUser}
                   searchQuery={searchQuery}
                   onSearchChange={setSearchQuery}
                   selectedAssigneeId={selectedAssigneeId}
@@ -312,6 +416,8 @@ psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql`}
                   onTagChange={setSelectedTagId}
                   includeArchived={includeArchived}
                   onIncludeArchivedChange={setIncludeArchived}
+                  roles={roles}
+                  skills={skills}
                   tags={tags}
                   users={users}
                   totalTasks={tasks.length}
@@ -340,15 +446,24 @@ psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql`}
                       onArchiveTask={handleArchiveTask}
                       onDeleteTask={handleDeleteTask}
                       onEditColumn={(s) => {
+                        if (!canManageProjects) {
+                          alert("Само Administrator и Team Lead могат да редактират колони.");
+                          return;
+                        }
                         setEditingStatus(s);
                         setIsColumnModalOpen(true);
                       }}
                       onDeleteColumn={handleDeleteColumn}
                       onAddColumn={() => {
+                        if (!canManageProjects) {
+                          alert("Само Administrator и Team Lead могат да добавят колони.");
+                          return;
+                        }
                         setEditingStatus(null);
                         setIsColumnModalOpen(true);
                       }}
                       onOpenSubtask={handleOpenEditTask}
+                      onSelectUser={(userId) => setSelectedProfileUserId(userId)}
                     />
                   ) : (
                     <FolderExplorerView
@@ -367,32 +482,26 @@ psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql`}
               <ReportsView
                 projects={projects}
                 statuses={statuses}
+                roles={roles}
                 users={users}
                 tags={tags}
                 onOpenTaskById={(taskId) => void handleOpenTaskById(taskId)}
               />
             )}
 
-            {currentSection === "procedures" && (
-              <ProceduresView
-                projects={projects}
-                statuses={statuses}
-                users={users}
-                tags={tags}
-                allTasks={allTasks}
-                onRefresh={loadData}
-              />
-            )}
-
-            {currentSection === "admin" && (
+            {currentSection === "admin" && canAccessAdmin && (
               <AdminCrudView
+                canManageUsers={canManageUsers}
                 users={users}
+                roles={roles}
+                skills={skills}
                 tags={tags}
                 projects={projects}
                 statuses={statuses}
                 allTasks={allTasks}
                 archivedTasks={archivedTasks}
                 onRefresh={loadData}
+                onSelectUser={(userId) => setSelectedProfileUserId(userId)}
               />
             )}
           </>
@@ -407,14 +516,34 @@ psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql`}
         defaultStatusId={defaultStatusId}
         defaultParentTaskId={defaultParentTaskId}
         defaultProjectId={selectedProjectId !== "all" ? Number(selectedProjectId) : undefined}
+        currentUser={currentUser}
+        canEditTasks={canEditTasks}
         allTasks={allTasks}
         statuses={statuses}
         projects={projects}
+        roles={roles}
+        skills={skills}
         tags={tags}
         users={users}
         onRefresh={loadData}
         onNavigateToTaskById={(taskId) => void handleOpenTaskById(taskId)}
         onCreateSubtask={handleCreateSubtask}
+        onSelectUser={(userId) => setSelectedProfileUserId(userId)}
+      />
+
+      <UserProfileModal
+        isOpen={selectedProfileUser !== null}
+        onClose={() => setSelectedProfileUserId(null)}
+        user={selectedProfileUser}
+        currentUser={currentUser}
+        roles={roles}
+        skills={skills}
+        onSaved={async (updated) => {
+          if (updated.id === currentUser.id) {
+            setCurrentUser(updated);
+          }
+          await loadData();
+        }}
       />
 
       <ColumnModal

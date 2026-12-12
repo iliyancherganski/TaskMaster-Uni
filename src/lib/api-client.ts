@@ -9,13 +9,13 @@ import {
   ReportResponse,
   ResourceType,
   ResourceWithFiles,
+  Skill,
   Status,
   Tag,
   TaskAssignment,
   TaskTagLink,
   TaskWithDetails,
   User,
-  UserRole,
 } from "@/types/database.types";
 
 async function apiFetch<T>(url: string, options?: RequestInit): Promise<T> {
@@ -35,6 +35,27 @@ async function apiFetch<T>(url: string, options?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  // Auth
+  getMe: () => apiFetch<{ user: User | null; skills: Skill[]; error?: string }>("/api/auth/me"),
+  login: (email: string, password: string) =>
+    apiFetch<{ user: User }>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    }),
+  register: (body: {
+    first_name: string;
+    last_name: string;
+    email: string;
+    phone: string;
+    password: string;
+    skill_ids?: number[];
+  }) =>
+    apiFetch<{ user: User }>("/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  logout: () => apiFetch<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
+
   // Board (SQL филтрация на задачите в PostgreSQL)
   getBoard: (filters?: {
     projectId?: string;
@@ -71,14 +92,68 @@ export const api = {
   ) => apiFetch<Status>(`/api/statuses/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteStatus: (id: number) => apiFetch<{ deleted: boolean }>(`/api/statuses/${id}`, { method: "DELETE" }),
 
-  // Users CRUD
-  createUser: (body: { full_name: string; email: string; role: UserRole; avatar_url?: string | null; is_active?: boolean }) =>
-    apiFetch<User>("/api/users", { method: "POST", body: JSON.stringify(body) }),
+  // Users CRUD + SQL филтрация по име, роля и умение
+  listUsers: (filters?: {
+    search?: string;
+    roleId?: string;
+    skillId?: string;
+    activeOnly?: boolean;
+  }) => {
+    const qs = new URLSearchParams();
+    if (filters?.search?.trim()) qs.set("search", filters.search.trim());
+    if (filters?.roleId && filters.roleId !== "all") qs.set("roleId", filters.roleId);
+    if (filters?.skillId && filters.skillId !== "all") qs.set("skillId", filters.skillId);
+    if (filters?.activeOnly) qs.set("activeOnly", "true");
+    const queryStr = qs.toString();
+    return apiFetch<User[]>(queryStr ? `/api/users?${queryStr}` : "/api/users");
+  },
+  createUser: (body: {
+    first_name: string;
+    last_name: string;
+    email: string;
+    phone: string;
+    password: string;
+    role_id: number;
+    avatar_url?: string | null;
+    is_active?: boolean;
+    skill_ids?: number[];
+  }) => apiFetch<User>("/api/users", { method: "POST", body: JSON.stringify(body) }),
   updateUser: (
     id: number,
-    body: { full_name?: string; email?: string; role?: UserRole; avatar_url?: string | null; is_active?: boolean }
+    body: {
+      first_name?: string;
+      last_name?: string;
+      email?: string;
+      phone?: string;
+      password?: string;
+      role_id?: number;
+      avatar_url?: string | null;
+      is_active?: boolean;
+      skill_ids?: number[];
+    }
   ) => apiFetch<User>(`/api/users/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteUser: (id: number) => apiFetch<{ deleted: boolean }>(`/api/users/${id}`, { method: "DELETE" }),
+  getUserMetrics: (id: number, assignmentRole?: string) => {
+    const qs =
+      assignmentRole && assignmentRole !== "all"
+        ? `?assignmentRole=${encodeURIComponent(assignmentRole)}`
+        : "";
+    return apiFetch<{
+      user_full_name: string;
+      user_role: string;
+      total_tasks: number;
+      completed_tasks: number;
+      overdue_tasks: number;
+      earliest_due: string | null;
+    }>(`/api/users/${id}/metrics${qs}`);
+  },
+
+  // Skills CRUD
+  createSkill: (body: { name: string; color: string }) =>
+    apiFetch<Skill>("/api/skills", { method: "POST", body: JSON.stringify(body) }),
+  updateSkill: (id: number, body: { name?: string; color?: string }) =>
+    apiFetch<Skill>(`/api/skills/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteSkill: (id: number) => apiFetch<{ deleted: boolean }>(`/api/skills/${id}`, { method: "DELETE" }),
 
   // Tags CRUD
   createTag: (body: { name: string; color: string }) =>
@@ -149,21 +224,37 @@ export const api = {
   removeTaskTag: (taskId: number, tagId: number) =>
     apiFetch<{ deleted: boolean }>(`/api/task-tags?taskId=${taskId}&tagId=${tagId}`, { method: "DELETE" }),
 
-  // Resources + Files
+  // Resources + Files (вкл. Supabase Storage upload и display_width_pct)
   createResource: (body: {
     task_id: number;
-    name: string;
+    name?: string;
     resource_type: ResourceType;
     description?: string | null;
-    file_name: string;
+    display_width_pct?: number;
+    file_name?: string;
     file_url: string;
     file_size_kb?: number;
     mime_type?: string;
   }) => apiFetch<ResourceWithFiles>("/api/resources", { method: "POST", body: JSON.stringify(body) }),
-  updateResource: (id: number, description: string | null) =>
+  uploadResourceFile: async (formData: FormData): Promise<ResourceWithFiles> => {
+    const res = await fetch("/api/resources/upload", {
+      method: "POST",
+      body: formData,
+      cache: "no-store",
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data?.error || `HTTP ${res.status}`);
+    }
+    return data as ResourceWithFiles;
+  },
+  updateResource: (
+    id: number,
+    body: { name?: string; description?: string | null; display_width_pct?: number }
+  ) =>
     apiFetch<{ updated: boolean }>(`/api/resources/${id}`, {
       method: "PATCH",
-      body: JSON.stringify({ description }),
+      body: JSON.stringify(body),
     }),
   deleteResource: (id: number) => apiFetch<{ deleted: boolean }>(`/api/resources/${id}`, { method: "DELETE" }),
 

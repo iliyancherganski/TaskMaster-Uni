@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { deleteStatus, updateStatus } from "@/lib/db/queries";
+import { requireRoles } from "@/lib/auth/session";
 
 export async function PATCH(
   req: NextRequest,
   { params }: { params: { id: string } }
 ) {
+  const auth = await requireRoles(["admin", "team_lead"]);
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const id = Number(params.id);
     if (!Number.isInteger(id)) {
@@ -31,6 +35,9 @@ export async function DELETE(
   _req: NextRequest,
   { params }: { params: { id: string } }
 ) {
+  const auth = await requireRoles(["admin", "team_lead"]);
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const id = Number(params.id);
     if (!Number.isInteger(id)) {

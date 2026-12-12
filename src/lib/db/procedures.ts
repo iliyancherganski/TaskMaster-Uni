@@ -133,34 +133,41 @@ export async function callProjectWorkloadReport(includeArchived: boolean) {
 
 /**
  * [Процедура 4 — Изискване 3.4] Транзакция върху 2+ таблици с COMMIT и ROLLBACK
- * (sp_create_task_with_relations: tasks + task_assignments + task_tags + resources + files)
+ * (sp_create_task_with_relations: tasks + task_tags + task_assignments)
  */
 export async function callCreateTaskWithRelations(input: {
   title: string;
   description?: string | null;
   project_id: number;
   status_id: number;
+  parent_task_id?: number | null;
+  budget_eur?: number;
   due_date?: string | null;
-  user_id: number;
-  assignment_role: string;
-  tag_id?: number | null;
-  resource_name?: string | null;
-  file_url?: string | null;
-  file_size_kb?: number;
+  position?: number;
+  tag_ids?: number[];
+  assignments?: { user_id: number; assignment_role: string }[];
 }) {
+  const tagIds = Array.isArray(input.tag_ids) ? input.tag_ids : [];
+  const userIds = Array.isArray(input.assignments)
+    ? input.assignments.map((a) => a.user_id)
+    : [];
+  const assignmentRoles = Array.isArray(input.assignments)
+    ? input.assignments.map((a) => a.assignment_role || "assignee")
+    : [];
+
   const sql = `
     CALL sp_create_task_with_relations(
       $1::VARCHAR,
       $2::TEXT,
       $3::INTEGER,
       $4::INTEGER,
-      $5::DATE,
-      $6::INTEGER,
-      $7::VARCHAR,
+      $5::INTEGER,
+      $6::NUMERIC,
+      $7::DATE,
       $8::INTEGER,
-      $9::VARCHAR,
-      $10::VARCHAR,
-      $11::INTEGER,
+      $9::INTEGER[],
+      $10::INTEGER[],
+      $11::VARCHAR[],
       NULL,
       NULL,
       NULL
@@ -172,13 +179,13 @@ export async function callCreateTaskWithRelations(input: {
     input.description ?? null,
     input.project_id,
     input.status_id,
+    input.parent_task_id ?? null,
+    input.budget_eur ?? 0,
     input.due_date ? input.due_date.slice(0, 10) : null,
-    input.user_id,
-    input.assignment_role || "assignee",
-    input.tag_id ?? null,
-    input.resource_name?.trim() || null,
-    input.file_url?.trim() || null,
-    input.file_size_kb ?? 0,
+    input.position ?? 0,
+    tagIds,
+    userIds,
+    assignmentRoles,
   ];
 
   const res = await sqlQuery<{

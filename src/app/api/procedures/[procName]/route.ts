@@ -8,11 +8,15 @@ import {
   callUpdateTaskBudget,
   callUpsertTask,
 } from "@/lib/db/procedures";
+import { requireRoles } from "@/lib/auth/session";
 
 export async function POST(
   req: NextRequest,
   { params }: { params: { procName: string } }
 ) {
+  const auth = await requireRoles(["admin", "team_lead"]);
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const body = await req.json();
 
@@ -59,13 +63,16 @@ export async function POST(
           description: body.description ?? null,
           project_id: Number(body.project_id),
           status_id: Number(body.status_id),
+          parent_task_id: body.parent_task_id ? Number(body.parent_task_id) : null,
+          budget_eur: body.budget_eur !== undefined ? Number(body.budget_eur) : 0,
           due_date: body.due_date || null,
-          user_id: Number(body.user_id),
-          assignment_role: String(body.assignment_role || "assignee"),
-          tag_id: body.tag_id ? Number(body.tag_id) : null,
-          resource_name: body.resource_name || null,
-          file_url: body.file_url || null,
-          file_size_kb: body.file_size_kb ? Number(body.file_size_kb) : 0,
+          position: body.position !== undefined ? Number(body.position) : 0,
+          tag_ids: Array.isArray(body.tag_ids) ? body.tag_ids.map(Number) : [],
+          assignments: Array.isArray(body.assignments)
+            ? body.assignments
+            : body.user_id
+            ? [{ user_id: Number(body.user_id), assignment_role: String(body.assignment_role || "assignee") }]
+            : [],
         });
         return NextResponse.json(res);
       }

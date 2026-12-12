@@ -46,6 +46,7 @@ interface KanbanCardProps {
   onArchive?: (taskId: number) => void;
   onDelete?: (taskId: number) => void;
   onOpenSubtask?: (subtask: TaskWithDetails) => void;
+  onSelectUser?: (userId: number) => void;
 }
 
 export function KanbanCard({
@@ -58,6 +59,7 @@ export function KanbanCard({
   onArchive,
   onDelete,
   onOpenSubtask,
+  onSelectUser,
 }: KanbanCardProps) {
   const {
     attributes,
@@ -310,19 +312,26 @@ export function KanbanCard({
             )}
           </div>
 
-          <div className="flex items-center -space-x-1.5 overflow-hidden">
+          <div className="flex items-center -space-x-1.5">
             {task.assignments && task.assignments.length > 0 ? (
               task.assignments.map((a) => (
-                <Avatar
+                <button
                   key={a.user_id}
-                  className="h-6 w-6 ring-2 ring-background"
-                  title={`${a.user_full_name || `User #${a.user_id}`} (${a.assignment_role})`}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectUser?.(a.user_id);
+                  }}
+                  className="rounded-full focus:outline-none focus:ring-2 focus:ring-primary/50 hover:scale-110 hover:z-10 transition-transform cursor-pointer"
+                  title={`${a.user_full_name || `User #${a.user_id}`} (${a.assignment_role}) — кликни за профил`}
                 >
-                  {a.user_avatar_url && <AvatarImage src={a.user_avatar_url} />}
-                  <AvatarFallback className="text-[9px] font-semibold bg-slate-200 text-slate-700">
-                    {getInitials(a.user_full_name || "U")}
-                  </AvatarFallback>
-                </Avatar>
+                  <Avatar className="h-6 w-6 ring-2 ring-background">
+                    {a.user_avatar_url && <AvatarImage src={a.user_avatar_url} />}
+                    <AvatarFallback className="text-[9px] font-semibold bg-slate-200 text-slate-700">
+                      {getInitials(a.user_full_name || "U")}
+                    </AvatarFallback>
+                  </Avatar>
+                </button>
               ))
             ) : (
               <span className="text-[10px] text-muted-foreground/60 italic">Неразпределена</span>

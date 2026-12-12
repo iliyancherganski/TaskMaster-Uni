@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import { saveTaskWithRelations } from "@/lib/db/queries";
+import { callCreateTaskWithRelations } from "@/lib/db/procedures";
 import { AssignmentRole } from "@/types/database.types";
+import { requireRoles } from "@/lib/auth/session";
 
 export async function POST(req: NextRequest) {
+  const auth = await requireRoles(["admin", "team_lead", "developer", "qa_engineer"]);
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const body = await req.json();
-    const result = await saveTaskWithRelations({
-      id: null,
+    const txRes = await callCreateTaskWithRelations({
       title: String(body.title || ""),
       description: body.description ?? null,
       project_id: Number(body.project_id),
@@ -23,7 +26,21 @@ export async function POST(req: NextRequest) {
           }))
         : [],
     });
-    return NextResponse.json(result, { status: 201 });
+
+    if (txRes.tx_status !== "COMMIT" || !txRes.created_task_id) {
+      return NextResponse.json(
+        { error: txRes.status_message || "Транзакцията беше отменена (ROLLBACK)." },
+        { status: 400 }
+      );
+    }
+
+    return NextResponse.json(
+      {
+        task_id: txRes.created_task_id,
+        action_result: txRes.status_message,
+      },
+      { status: 201 }
+    );
   } catch (err: unknown) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Грешка при създаване на задача" },

@@ -6,6 +6,7 @@
 // ============================================================================
 
 import { sqlQuery, checkDatabaseHealth } from "./pool";
+import { hashPassword } from "@/lib/auth/password";
 import {
   AssignmentRole,
   BoardPayload,
@@ -13,6 +14,9 @@ import {
   Project,
   ResourceType,
   ResourceWithFiles,
+  Role,
+  RoleCode,
+  Skill,
   Status,
   Tag,
   Task,
@@ -20,7 +24,6 @@ import {
   TaskTagLink,
   TaskWithDetails,
   User,
-  UserRole,
 } from "@/types/database.types";
 import { callUpsertTask, callArchiveOrDeleteTask } from "./procedures";
 
@@ -44,6 +47,8 @@ export async function fetchBoardData(filters: BoardFilters = {}): Promise<BoardP
       error: health.error,
       projects: [],
       statuses: [],
+      roles: [],
+      skills: [],
       users: [],
       tags: [],
       tasks: [],
@@ -61,7 +66,10 @@ export async function fetchBoardData(filters: BoardFilters = {}): Promise<BoardP
   const [
     projectsRes,
     statusesRes,
+    rolesRes,
+    skillsRes,
     usersRes,
+    userSkillsRes,
     tagsRes,
     activeTasksRes,
     archivedTasksRes,
@@ -81,10 +89,41 @@ export async function fetchBoardData(filters: BoardFilters = {}): Promise<BoardP
          FROM statuses
         ORDER BY position ASC, id ASC`
     ),
-    sqlQuery<User>(
-      `SELECT id, full_name, email, role, avatar_url, is_active, created_at::TEXT AS created_at
-         FROM users
-        ORDER BY is_active DESC, full_name ASC`
+    sqlQuery<Role>(
+      `SELECT id, code, name, description, created_at::TEXT AS created_at
+         FROM roles
+        ORDER BY id ASC`
+    ),
+    sqlQuery<Skill>(
+      `SELECT id, name, color, created_at::TEXT AS created_at
+         FROM skills
+        ORDER BY name ASC`
+    ),
+    sqlQuery<{
+      id: number;
+      first_name: string;
+      last_name: string;
+      full_name: string;
+      email: string;
+      phone: string;
+      role_id: number;
+      role_code: RoleCode;
+      role_name: string;
+      avatar_url: string | null;
+      is_active: boolean;
+      created_at: string;
+    }>(
+      `SELECT u.id, u.first_name, u.last_name,
+              (u.first_name || ' ' || u.last_name) AS full_name,
+              u.email, u.phone, u.role_id,
+              rl.code AS role_code, rl.name AS role_name,
+              u.avatar_url, u.is_active, u.created_at::TEXT AS created_at
+         FROM users u
+         INNER JOIN roles rl ON rl.id = u.role_id
+        ORDER BY u.is_active DESC, u.first_name ASC, u.last_name ASC`
+    ),
+    sqlQuery<{ user_id: number; skill_id: number }>(
+      `SELECT user_id, skill_id FROM user_skills`
     ),
     sqlQuery<Tag>(
       `SELECT id, name, color, created_at::TEXT AS created_at
@@ -146,11 +185,14 @@ export async function fetchBoardData(filters: BoardFilters = {}): Promise<BoardP
     sqlQuery<TaskAssignment>(
       `SELECT ta.task_id, ta.user_id, ta.assignment_role,
               ta.assigned_at::TEXT AS assigned_at,
-              u.full_name AS user_full_name, u.email AS user_email,
-              u.role AS user_role, u.avatar_url AS user_avatar_url
+              (u.first_name || ' ' || u.last_name) AS user_full_name,
+              u.email AS user_email,
+              rl.name AS user_role,
+              u.avatar_url AS user_avatar_url
          FROM task_assignments ta
-         INNER JOIN users u ON u.id = ta.user_id
-        ORDER BY u.full_name ASC`
+         INNER JOIN users u  ON u.id = ta.user_id
+         INNER JOIN roles rl ON rl.id = u.role_id
+        ORDER BY u.first_name ASC, u.last_name ASC`
     ),
     sqlQuery<{
       id: number;
@@ -158,9 +200,11 @@ export async function fetchBoardData(filters: BoardFilters = {}): Promise<BoardP
       name: string;
       resource_type: ResourceType;
       description: string | null;
+      display_width_pct: number;
       created_at: string;
     }>(
-      `SELECT id, task_id, name, resource_type, description, created_at::TEXT AS created_at
+      `SELECT id, task_id, name, resource_type, description, display_width_pct,
+              created_at::TEXT AS created_at
          FROM resources
         ORDER BY created_at DESC`
     ),
@@ -174,8 +218,25 @@ export async function fetchBoardData(filters: BoardFilters = {}): Promise<BoardP
 
   const projects = projectsRes.rows;
   const statuses = statusesRes.rows;
-  const users = usersRes.rows;
+  const roles = rolesRes.rows;
+  const skills = skillsRes.rows;
   const tags = tagsRes.rows;
+
+  const skillMap = new Map(skills.map((sk) => [sk.id, sk]));
+  const skillsByUser = new Map<number, Skill[]>();
+  for (const us of userSkillsRes.rows) {
+    const sk = skillMap.get(us.skill_id);
+    if (sk) {
+      const arr = skillsByUser.get(us.user_id) ?? [];
+      arr.push(sk);
+      skillsByUser.set(us.user_id, arr);
+    }
+  }
+
+  const users: User[] = usersRes.rows.map((u) => ({
+    ...u,
+    skills: skillsByUser.get(u.id) ?? [],
+  }));
 
   const projectMap = new Map(projects.map((p) => [p.id, p]));
   const statusMap = new Map(statuses.map((s) => [s.id, s]));
@@ -261,6 +322,8 @@ export async function fetchBoardData(filters: BoardFilters = {}): Promise<BoardP
     pgVersion: health.pgVersion,
     projects,
     statuses,
+    roles,
+    skills,
     users,
     tags,
     tasks: rootTasks,
@@ -413,75 +476,253 @@ export async function deleteStatus(id: number): Promise<void> {
 }
 
 // ============================================================================
-// 4. CRUD за таблица USERS (без auth.users)
+// 4. CRUD за таблица USERS (с roles FK, phone, password_hash и user_skills M:N)
 // ============================================================================
-export async function listUsers(): Promise<User[]> {
-  const res = await sqlQuery<User>(
-    `SELECT id, full_name, email, role, avatar_url, is_active, created_at::TEXT AS created_at
-       FROM users
-      ORDER BY is_active DESC, full_name ASC`
+export interface UserFilters {
+  search?: string | null;
+  roleId?: number | null;
+  skillId?: number | null;
+  activeOnly?: boolean;
+}
+
+export async function listUsers(filters: UserFilters = {}): Promise<User[]> {
+  const search = filters.search?.trim() || null;
+  const roleId = filters.roleId ?? null;
+  const skillId = filters.skillId ?? null;
+  const activeOnly = Boolean(filters.activeOnly);
+
+  const [usersRes, skillsRes, usRes] = await Promise.all([
+    sqlQuery<{
+      id: number;
+      first_name: string;
+      last_name: string;
+      full_name: string;
+      email: string;
+      phone: string;
+      role_id: number;
+      role_code: RoleCode;
+      role_name: string;
+      avatar_url: string | null;
+      is_active: boolean;
+      created_at: string;
+    }>(
+      `SELECT u.id, u.first_name, u.last_name,
+              (u.first_name || ' ' || u.last_name) AS full_name,
+              u.email, u.phone, u.role_id,
+              rl.code AS role_code, rl.name AS role_name,
+              u.avatar_url, u.is_active, u.created_at::TEXT AS created_at
+         FROM users u
+         INNER JOIN roles rl ON rl.id = u.role_id
+        WHERE ($1::TEXT IS NULL
+               OR (u.first_name || ' ' || u.last_name) ILIKE '%' || $1 || '%'
+               OR u.email ILIKE '%' || $1 || '%')
+          AND ($2::INTEGER IS NULL OR u.role_id = $2)
+          AND ($3::INTEGER IS NULL OR EXISTS (
+                SELECT 1
+                  FROM user_skills us
+                 WHERE us.user_id = u.id
+                   AND us.skill_id = $3
+              ))
+          AND ($4::BOOLEAN = FALSE OR u.is_active = TRUE)
+        ORDER BY u.is_active DESC, u.first_name ASC, u.last_name ASC`,
+      [search, roleId, skillId, activeOnly]
+    ),
+    sqlQuery<Skill>(
+      `SELECT id, name, color, created_at::TEXT AS created_at FROM skills ORDER BY name ASC`
+    ),
+    sqlQuery<{ user_id: number; skill_id: number }>(`SELECT user_id, skill_id FROM user_skills`),
+  ]);
+
+  const skillMap = new Map(skillsRes.rows.map((s) => [s.id, s]));
+  const skillsByUser = new Map<number, Skill[]>();
+  for (const row of usRes.rows) {
+    const sk = skillMap.get(row.skill_id);
+    if (sk) {
+      const arr = skillsByUser.get(row.user_id) ?? [];
+      arr.push(sk);
+      skillsByUser.set(row.user_id, arr);
+    }
+  }
+
+  return usersRes.rows.map((u) => ({ ...u, skills: skillsByUser.get(u.id) ?? [] }));
+}
+
+export async function isUserAssignedToTask(taskId: number, userId: number): Promise<boolean> {
+  const res = await sqlQuery<{ assigned: number }>(
+    `SELECT 1 AS assigned
+       FROM task_assignments
+      WHERE task_id = $1 AND user_id = $2
+      LIMIT 1`,
+    [taskId, userId]
   );
-  return res.rows;
+  return res.rows.length > 0;
+}
+
+export async function getResourceTaskId(resourceId: number): Promise<number | null> {
+  const res = await sqlQuery<{ task_id: number }>(
+    `SELECT task_id FROM resources WHERE id = $1`,
+    [resourceId]
+  );
+  return res.rows[0]?.task_id ?? null;
 }
 
 export async function createUser(data: {
-  full_name: string;
+  first_name: string;
+  last_name: string;
   email: string;
-  role: UserRole;
+  phone: string;
+  password: string;
+  role_id: number;
   avatar_url?: string | null;
   is_active?: boolean;
+  skill_ids?: number[];
 }): Promise<User> {
-  const res = await sqlQuery<User>(
-    `INSERT INTO users (full_name, email, role, avatar_url, is_active)
-     VALUES ($1, $2, $3, $4, COALESCE($5, TRUE))
-     RETURNING id, full_name, email, role, avatar_url, is_active, created_at::TEXT AS created_at`,
+  if (!data.password || data.password.length < 6) {
+    throw new Error("Паролата трябва да съдържа поне 6 символа.");
+  }
+
+  const passwordHash = hashPassword(data.password);
+  const res = await sqlQuery<{ id: number }>(
+    `INSERT INTO users (first_name, last_name, email, phone, password_hash, role_id, avatar_url, is_active)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8, TRUE))
+     RETURNING id`,
     [
-      data.full_name.trim(),
+      data.first_name.trim(),
+      data.last_name.trim(),
       data.email.trim().toLowerCase(),
-      data.role,
+      data.phone.trim(),
+      passwordHash,
+      data.role_id,
       data.avatar_url?.trim() || null,
       data.is_active ?? true,
     ]
   );
-  return res.rows[0];
+
+  const userId = res.rows[0].id;
+  if (Array.isArray(data.skill_ids)) {
+    for (const skillId of data.skill_ids) {
+      await sqlQuery(
+        `INSERT INTO user_skills (user_id, skill_id) VALUES ($1, $2) ON CONFLICT (user_id, skill_id) DO NOTHING`,
+        [userId, skillId]
+      );
+    }
+  }
+
+  const all = await listUsers();
+  const created = all.find((u) => u.id === userId);
+  if (!created) throw new Error("Неуспешно зареждане на новия потребител.");
+  return created;
 }
 
 export async function updateUser(
   id: number,
   data: {
-    full_name?: string;
+    first_name?: string;
+    last_name?: string;
     email?: string;
-    role?: UserRole;
+    phone?: string;
+    password?: string;
+    role_id?: number;
     avatar_url?: string | null;
     is_active?: boolean;
+    skill_ids?: number[];
   }
 ): Promise<User> {
-  const res = await sqlQuery<User>(
+  let passwordHash: string | null = null;
+  if (data.password && data.password.trim().length > 0) {
+    if (data.password.length < 6) {
+      throw new Error("Паролата трябва да съдържа поне 6 символа.");
+    }
+    passwordHash = hashPassword(data.password);
+  }
+
+  const res = await sqlQuery<{ id: number }>(
     `UPDATE users
-        SET full_name  = COALESCE($2, full_name),
-            email      = COALESCE($3, email),
-            role       = COALESCE($4, role),
-            avatar_url = CASE WHEN $5::BOOLEAN THEN $6 ELSE avatar_url END,
-            is_active  = COALESCE($7, is_active)
+        SET first_name    = COALESCE($2, first_name),
+            last_name     = COALESCE($3, last_name),
+            email         = COALESCE($4, email),
+            phone         = COALESCE($5, phone),
+            password_hash = COALESCE($6, password_hash),
+            role_id       = COALESCE($7, role_id),
+            avatar_url    = CASE WHEN $8::BOOLEAN THEN $9 ELSE avatar_url END,
+            is_active     = COALESCE($10, is_active)
       WHERE id = $1
-     RETURNING id, full_name, email, role, avatar_url, is_active, created_at::TEXT AS created_at`,
+     RETURNING id`,
     [
       id,
-      data.full_name !== undefined ? data.full_name.trim() : null,
+      data.first_name !== undefined ? data.first_name.trim() : null,
+      data.last_name !== undefined ? data.last_name.trim() : null,
       data.email !== undefined ? data.email.trim().toLowerCase() : null,
-      data.role ?? null,
+      data.phone !== undefined ? data.phone.trim() : null,
+      passwordHash,
+      data.role_id ?? null,
       data.avatar_url !== undefined,
       data.avatar_url?.trim() || null,
       data.is_active ?? null,
     ]
   );
   if (!res.rows[0]) throw new Error(`Потребител с ID=${id} не е намерен.`);
-  return res.rows[0];
+
+  if (data.skill_ids !== undefined) {
+    await sqlQuery(`DELETE FROM user_skills WHERE user_id = $1`, [id]);
+    for (const skillId of data.skill_ids) {
+      await sqlQuery(
+        `INSERT INTO user_skills (user_id, skill_id) VALUES ($1, $2) ON CONFLICT (user_id, skill_id) DO NOTHING`,
+        [id, skillId]
+      );
+    }
+  }
+
+  const all = await listUsers();
+  const updated = all.find((u) => u.id === id);
+  if (!updated) throw new Error(`Потребител с ID=${id} не е намерен.`);
+  return updated;
 }
 
 export async function deleteUser(id: number): Promise<void> {
   const res = await sqlQuery(`DELETE FROM users WHERE id = $1 RETURNING id`, [id]);
   if (res.rowCount === 0) throw new Error(`Потребител с ID=${id} не е намерен.`);
+}
+
+// ============================================================================
+// 4b. CRUD за таблица SKILLS
+// ============================================================================
+export async function listSkills(): Promise<Skill[]> {
+  const res = await sqlQuery<Skill>(
+    `SELECT id, name, color, created_at::TEXT AS created_at FROM skills ORDER BY name ASC`
+  );
+  return res.rows;
+}
+
+export async function createSkill(data: { name: string; color: string }): Promise<Skill> {
+  const res = await sqlQuery<Skill>(
+    `INSERT INTO skills (name, color)
+     VALUES ($1, $2)
+     RETURNING id, name, color, created_at::TEXT AS created_at`,
+    [data.name.trim(), data.color]
+  );
+  return res.rows[0];
+}
+
+export async function updateSkill(
+  id: number,
+  data: { name?: string; color?: string }
+): Promise<Skill> {
+  const res = await sqlQuery<Skill>(
+    `UPDATE skills
+        SET name  = COALESCE($2, name),
+            color = COALESCE($3, color)
+      WHERE id = $1
+     RETURNING id, name, color, created_at::TEXT AS created_at`,
+    [id, data.name !== undefined ? data.name.trim() : null, data.color ?? null]
+  );
+  if (!res.rows[0]) throw new Error(`Умение с ID=${id} не е намерено.`);
+  return res.rows[0];
+}
+
+export async function deleteSkill(id: number): Promise<void> {
+  const res = await sqlQuery(`DELETE FROM skills WHERE id = $1 RETURNING id`, [id]);
+  if (res.rowCount === 0) throw new Error(`Умение с ID=${id} не е намерено.`);
 }
 
 // ============================================================================
@@ -552,7 +793,7 @@ export async function getTaskById(taskId: number): Promise<TaskWithDetails | nul
 
   const [
     projectRes,
-    statusesRes,
+    statusesRes,  
     subtasksRes,
     breadcrumbsRes,
     resourcesRes,
@@ -601,9 +842,11 @@ export async function getTaskById(taskId: number): Promise<TaskWithDetails | nul
       name: string;
       resource_type: ResourceType;
       description: string | null;
+      display_width_pct: number;
       created_at: string;
     }>(
-      `SELECT id, task_id, name, resource_type, description, created_at::TEXT AS created_at
+      `SELECT id, task_id, name, resource_type, description, display_width_pct,
+              created_at::TEXT AS created_at
          FROM resources
         WHERE task_id = $1
         ORDER BY created_at DESC`,
@@ -626,12 +869,15 @@ export async function getTaskById(taskId: number): Promise<TaskWithDetails | nul
     sqlQuery<TaskAssignment>(
       `SELECT ta.task_id, ta.user_id, ta.assignment_role,
               ta.assigned_at::TEXT AS assigned_at,
-              u.full_name AS user_full_name, u.email AS user_email,
-              u.role AS user_role, u.avatar_url AS user_avatar_url
+              (u.first_name || ' ' || u.last_name) AS user_full_name,
+              u.email AS user_email,
+              rl.name AS user_role,
+              u.avatar_url AS user_avatar_url
          FROM task_assignments ta
-         INNER JOIN users u ON u.id = ta.user_id
+         INNER JOIN users u  ON u.id = ta.user_id
+         INNER JOIN roles rl ON rl.id = u.role_id
         WHERE ta.task_id = ANY($1::INTEGER[])
-        ORDER BY u.full_name ASC`,
+        ORDER BY u.first_name ASC, u.last_name ASC`,
       [relatedTaskIds]
     ),
     resourceIds.length > 0
@@ -786,10 +1032,13 @@ export async function listAllTaskAssignments(): Promise<TaskAssignment[]> {
   const res = await sqlQuery<TaskAssignment>(
     `SELECT ta.task_id, ta.user_id, ta.assignment_role,
             ta.assigned_at::TEXT AS assigned_at,
-            u.full_name AS user_full_name, u.email AS user_email, u.role AS user_role,
+            (u.first_name || ' ' || u.last_name) AS user_full_name,
+            u.email AS user_email,
+            rl.name AS user_role,
             t.title AS task_title, p.name AS project_name
        FROM task_assignments ta
        INNER JOIN users u    ON u.id = ta.user_id
+       INNER JOIN roles rl   ON rl.id = u.role_id
        INNER JOIN tasks t    ON t.id = ta.task_id
        INNER JOIN projects p ON p.id = t.project_id
       ORDER BY ta.assigned_at DESC`
@@ -857,23 +1106,29 @@ export async function createResourceWithFile(data: {
   name: string;
   resource_type: ResourceType;
   description?: string | null;
+  display_width_pct?: number;
   file_name: string;
   file_url: string;
   file_size_kb?: number;
   mime_type?: string;
 }): Promise<ResourceWithFiles> {
+  const widthPct = Math.min(100, Math.max(0, Math.round(data.display_width_pct ?? 100)));
+  const cleanName = data.name.trim().length >= 2 ? data.name.trim() : data.file_name.trim() || "Ресурс";
+
   const resInsert = await sqlQuery<{
     id: number;
     task_id: number;
     name: string;
     resource_type: ResourceType;
     description: string | null;
+    display_width_pct: number;
     created_at: string;
   }>(
-    `INSERT INTO resources (task_id, name, resource_type, description)
-     VALUES ($1, $2, $3, $4)
-     RETURNING id, task_id, name, resource_type, description, created_at::TEXT AS created_at`,
-    [data.task_id, data.name.trim(), data.resource_type, data.description?.trim() || null]
+    `INSERT INTO resources (task_id, name, resource_type, description, display_width_pct)
+     VALUES ($1, $2, $3, $4, $5)
+     RETURNING id, task_id, name, resource_type, description, display_width_pct,
+               created_at::TEXT AS created_at`,
+    [data.task_id, cleanName, data.resource_type, data.description?.trim() || null, widthPct]
   );
   const resource = resInsert.rows[0];
 
@@ -897,14 +1152,41 @@ export async function createResourceWithFile(data: {
   };
 }
 
-export async function updateResourceDescription(
+export async function updateResource(
   resourceId: number,
-  description: string | null
+  data: {
+    name?: string;
+    description?: string | null;
+    display_width_pct?: number;
+  }
 ): Promise<void> {
+  const widthPct =
+    data.display_width_pct !== undefined
+      ? Math.min(100, Math.max(0, Math.round(data.display_width_pct)))
+      : null;
+
   await sqlQuery(
-    `UPDATE resources SET description = $2 WHERE id = $1`,
-    [resourceId, description?.trim() || null]
+    `UPDATE resources
+        SET name              = COALESCE($2, name),
+            description       = CASE WHEN $3::BOOLEAN THEN $4 ELSE description END,
+            display_width_pct = COALESCE($5, display_width_pct)
+      WHERE id = $1`,
+    [
+      resourceId,
+      data.name !== undefined ? data.name.trim() : null,
+      data.description !== undefined,
+      data.description?.trim() || null,
+      widthPct,
+    ]
   );
+}
+
+export async function getResourceFileUrls(resourceId: number): Promise<string[]> {
+  const res = await sqlQuery<{ file_url: string }>(
+    `SELECT file_url FROM files WHERE resource_id = $1`,
+    [resourceId]
+  );
+  return res.rows.map((r) => r.file_url);
 }
 
 export async function deleteResource(resourceId: number): Promise<void> {

@@ -1,11 +1,63 @@
 -- ============================================================================
 -- TaskMaster-Uni — Файл 2: Примерни данни (Seed Data)
 -- Изпълнява се след 01_schema.sql
+-- Паролата за всички примерни акаунти е: 123456 (хеширана със scrypt)
 -- ============================================================================
 
 BEGIN;
 
--- 1. Статуси (Kanban колони)
+-- 1. Роли (IDs: 1..5)
+INSERT INTO roles (code, name, description) VALUES
+    ('admin',       'Administrator', 'Пълни права: потребители, роли, проекти, статуси, задачи, процедури и справки'),
+    ('team_lead',   'Team Lead',     'Управление на проекти, статуси, задачи, тагове, архив, справки и процедури'),
+    ('developer',   'Developer',     'Създаване, редакция и местене на задачи, прикачване на файлове и справки'),
+    ('qa_engineer', 'QA Engineer',   'Тестване, редакция и промяна на статуси на задачи и достъп до справки'),
+    ('viewer',      'Viewer',        'Само преглед на таблото и справките (без права за промени)');
+
+-- 2. Умения / Skills (IDs: 1..6)
+INSERT INTO skills (name, color) VALUES
+    ('Frontend', '#ec4899'),
+    ('Backend',  '#3b82f6'),
+    ('QA',       '#10b981'),
+    ('DB',       '#8b5cf6'),
+    ('Designer', '#f59e0b'),
+    ('DevOps',   '#06b6d4');
+
+-- 3. Потребители (самостоятелна таблица users, парола за всички: 123456)
+-- IDs: 1..7 (ID=7 е неактивен за демонстрация на ROLLBACK в sp_create_task_with_relations)
+INSERT INTO users (first_name, last_name, email, phone, password_hash, role_id, avatar_url, is_active) VALUES
+    ('Илиян',   'Чергански', 'admin@taskmaster.uni',  '+359 888 100 001',
+     'taskmasteruni2026salt:367c49a9d2a4faa6079f3d113e1a3f016d9c3023e25a4a60aa8887d3f9f08540be32eda8333191436d9e052638babc50853455715f798a42808a89f117f8e082',
+     1, NULL, TRUE),
+    ('Мария',   'Георгиева', 'lead@taskmaster.uni',   '+359 888 100 002',
+     'taskmasteruni2026salt:367c49a9d2a4faa6079f3d113e1a3f016d9c3023e25a4a60aa8887d3f9f08540be32eda8333191436d9e052638babc50853455715f798a42808a89f117f8e082',
+     2, NULL, TRUE),
+    ('Петър',   'Димитров',  'dev@taskmaster.uni',    '+359 888 100 003',
+     'taskmasteruni2026salt:367c49a9d2a4faa6079f3d113e1a3f016d9c3023e25a4a60aa8887d3f9f08540be32eda8333191436d9e052638babc50853455715f798a42808a89f117f8e082',
+     3, NULL, TRUE),
+    ('Елена',   'Николова',  'elena@taskmaster.uni',  '+359 888 100 004',
+     'taskmasteruni2026salt:367c49a9d2a4faa6079f3d113e1a3f016d9c3023e25a4a60aa8887d3f9f08540be32eda8333191436d9e052638babc50853455715f798a42808a89f117f8e082',
+     3, NULL, TRUE),
+    ('Георги',  'Стоянов',   'qa@taskmaster.uni',     '+359 888 100 005',
+     'taskmasteruni2026salt:367c49a9d2a4faa6079f3d113e1a3f016d9c3023e25a4a60aa8887d3f9f08540be32eda8333191436d9e052638babc50853455715f798a42808a89f117f8e082',
+     4, NULL, TRUE),
+    ('Анна',    'Тодорова',  'viewer@taskmaster.uni', '+359 888 100 006',
+     'taskmasteruni2026salt:367c49a9d2a4faa6079f3d113e1a3f016d9c3023e25a4a60aa8887d3f9f08540be32eda8333191436d9e052638babc50853455715f798a42808a89f117f8e082',
+     5, NULL, TRUE),
+    ('Стефан',  'Колев',     'stefan@taskmaster.uni', '+359 888 100 007',
+     'taskmasteruni2026salt:367c49a9d2a4faa6079f3d113e1a3f016d9c3023e25a4a60aa8887d3f9f08540be32eda8333191436d9e052638babc50853455715f798a42808a89f117f8e082',
+     3, NULL, FALSE);
+
+-- 4. Връзки потребители <-> умения (user_skills, M:N)
+INSERT INTO user_skills (user_id, skill_id) VALUES
+    (1, 2), (1, 4), (1, 6), -- Илиян: Backend, DB, DevOps
+    (2, 1), (2, 2), (2, 4), -- Мария: Frontend, Backend, DB
+    (3, 2), (3, 4),         -- Петър: Backend, DB
+    (4, 1), (4, 5),         -- Елена: Frontend, Designer
+    (5, 3), (5, 4),         -- Георги: QA, DB
+    (6, 5);                 -- Анна: Designer
+
+-- 5. Статуси (Kanban колони)
 INSERT INTO statuses (name, description, color, position, is_done) VALUES
     ('Backlog',     'Задачи за планиране и приоритизиране',     '#64748b', 0, FALSE),
     ('To Do',       'Готови за започване от екипа',             '#3b82f6', 1, FALSE),
@@ -13,16 +65,7 @@ INSERT INTO statuses (name, description, color, position, is_done) VALUES
     ('In Review',   'Преглед на кода и тестване',               '#8b5cf6', 3, FALSE),
     ('Done',        'Завършени и потвърдени задачи',            '#10b981', 4, TRUE);
 
--- 2. Потребители (самостоятелна таблица users, без auth.users)
-INSERT INTO users (full_name, email, role, avatar_url, is_active) VALUES
-    ('Илиян Чергански',  'iliyan@taskmaster.uni',   'manager',   NULL, TRUE),
-    ('Мария Георгиева',  'maria@taskmaster.uni',    'developer', NULL, TRUE),
-    ('Петър Димитров',   'petar@taskmaster.uni',    'developer', NULL, TRUE),
-    ('Елена Николова',   'elena@taskmaster.uni',    'designer',  NULL, TRUE),
-    ('Георги Стоянов',   'georgi@taskmaster.uni',   'qa',        NULL, TRUE),
-    ('Стефан Колев',     'stefan@taskmaster.uni',   'admin',     NULL, FALSE);
-
--- 3. Проекти
+-- 6. Проекти
 INSERT INTO projects (name, description, start_date, is_archived) VALUES
     ('Университетски портал 2.0',
      'Модернизация на студентската информационна система и модула за оценки.',
@@ -37,7 +80,7 @@ INSERT INTO projects (name, description, start_date, is_archived) VALUES
      'Приключен и архивиран проект за пренос на данни.',
      CURRENT_DATE - INTERVAL '180 days', TRUE);
 
--- 4. Тагове (заместват TaskTypes)
+-- 7. Тагове
 INSERT INTO tags (name, color) VALUES
     ('Backend',       '#3b82f6'),
     ('Database',      '#8b5cf6'),
@@ -46,12 +89,11 @@ INSERT INTO tags (name, color) VALUES
     ('Performance',   '#f59e0b'),
     ('Documentation', '#10b981');
 
--- 5. Основни задачи (parent_task_id IS NULL) — IDs: 1..12
+-- 8. Основни задачи (parent_task_id IS NULL) — IDs: 1..12
 INSERT INTO tasks (
     title, description, project_id, status_id, parent_task_id,
     budget_eur, due_date, position, is_archived
 ) VALUES
-    -- Проект 1: Университетски портал 2.0
     ('Проектиране на 3NF релационна схема',
      'Изготвяне на ER диаграма, нормализация до 3NF и дефиниране на ограничения.',
      1, 5, NULL, 1200.00, CURRENT_DATE - INTERVAL '10 days', 0, FALSE),
@@ -72,7 +114,6 @@ INSERT INTO tasks (
      'Описване на скриптовете за стартиране и бизнес правилата.',
      1, 1, NULL, 450.00, CURRENT_DATE + INTERVAL '14 days', 0, FALSE),
 
-    -- Проект 2: Мобилно приложение за библиотека
     ('UI дизайн на каталога с книги',
      'Подготовка на екрани за търсене, филтриране по жанр и детайли за книга.',
      2, 5, NULL, 1100.00, CURRENT_DATE - INTERVAL '5 days', 1, FALSE),
@@ -89,7 +130,6 @@ INSERT INTO tasks (
      'Изпращане на напомняне 3 дни преди крайната дата.',
      2, 2, NULL, 750.00, CURRENT_DATE + INTERVAL '11 days', 1, FALSE),
 
-    -- Проект 3: Аналитично табло за продажби
     ('Справка за оборот и натовареност по месеци',
      'GROUP BY агрегации с COUNT и HAVING филтри.',
      3, 4, NULL, 1400.00, CURRENT_DATE + INTERVAL '2 days', 1, FALSE),
@@ -98,13 +138,11 @@ INSERT INTO tasks (
      'Динамичен BETWEEN филтър по дати и стойности в потребителския интерфейс.',
      3, 2, NULL, 850.00, CURRENT_DATE + INTERVAL '9 days', 2, FALSE),
 
-    -- Архивирана задача (soft deleted) за демонстрация на is_archived
     ('Стар експорт към XML (архивирана)',
      'Отпаднало изискване, архивирано чрез съхранена процедура.',
      3, 1, NULL, 300.00, CURRENT_DATE - INTERVAL '20 days', 1, TRUE);
 
--- 6. Подзадачи (parent_task_id сочи към родителски задачи 1, 2, 3, 7, 10) — IDs: 13..18
--- Сумата от бюджетите на подзадачите е строго по-малка от бюджета на родителската задача!
+-- 9. Подзадачи (parent_task_id сочи към родителски задачи 1, 2, 3, 7, 10) — IDs: 13..18
 INSERT INTO tasks (
     title, description, project_id, status_id, parent_task_id,
     budget_eur, due_date, position, is_archived
@@ -133,7 +171,7 @@ INSERT INTO tasks (
      'Бутон за преглед на точната изпълнена SQL заявка без SELECT *.',
      3, 4, 10, 500.00, CURRENT_DATE + INTERVAL '2 days', 0, FALSE);
 
--- 7. Връзки задачи <-> тагове (task_tags)
+-- 10. Връзки задачи <-> тагове (task_tags)
 INSERT INTO task_tags (task_id, tag_id) VALUES
     (1, 2), (1, 6),
     (2, 1), (2, 2),
@@ -153,8 +191,7 @@ INSERT INTO task_tags (task_id, tag_id) VALUES
     (17, 3),
     (18, 3), (18, 6);
 
--- 8. Назначения на потребители към задачи (task_assignments)
--- Забележка: задачи 5 и 9 умишлено са без назначен потребител (за справка #6 NOT EXISTS).
+-- 11. Назначения на потребители към задачи (task_assignments)
 INSERT INTO task_assignments (task_id, user_id, assignment_role) VALUES
     (1,  1, 'owner'),
     (1,  2, 'assignee'),
@@ -179,17 +216,17 @@ INSERT INTO task_assignments (task_id, user_id, assignment_role) VALUES
     (17, 4, 'assignee'),
     (18, 3, 'assignee');
 
--- 9. Прикачени ресурси към задачи (resources)
-INSERT INTO resources (task_id, name, resource_type, description) VALUES
-    (1,  'ER диаграма на базата от данни',       'image',    'Финална схема в 3NF с всички ключове и връзки'),
-    (1,  'Спецификация на ограниченията',        'document', 'Таблица с PK, FK, UNIQUE и CHECK правила'),
-    (2,  'Документация на node-postgres (pg)',   'link',     'Официално ръководство за параметризирани заявки'),
-    (3,  'Тестови сценарии за транзакции',       'document', 'Случаи за COMMIT и ROLLBACK при грешки'),
-    (4,  'EXPLAIN ANALYZE лог преди/след',       'archive',  'Сравнение на плановете за изпълнение'),
-    (6,  'Макет на библиотечния каталог',        'image',    'UI прототип за мобилен изглед'),
-    (10, 'Спецификация на аналитичните справки', 'document', 'Описание на 8-те задължителни справки');
+-- 12. Прикачени ресурси към задачи (resources)
+INSERT INTO resources (task_id, name, resource_type, description, display_width_pct) VALUES
+    (1,  'ER диаграма на базата от данни',       'image', 'Финална схема в 3NF с всички ключове и връзки', 100),
+    (1,  'Спецификация на ограниченията',        'file',  'Таблица с PK, FK, UNIQUE и CHECK правила',      100),
+    (2,  'Документация на node-postgres (pg)',   'link',  'Официално ръководство за параметризирани заявки', 100),
+    (3,  'Тестови сценарии за транзакции',       'file',  'Случаи за COMMIT и ROLLBACK при грешки',        100),
+    (4,  'EXPLAIN ANALYZE лог преди/след',       'file',  'Сравнение на плановете за изпълнение',          100),
+    (6,  'Макет на библиотечния каталог',        'image', 'UI прототип за мобилен изглед',                 75),
+    (10, 'Спецификация на аналитичните справки', 'file',  'Описание на аналитичните справки',              100);
 
--- 10. Конкретни файлове към ресурсите (files)
+-- 13. Конкретни файлове към ресурсите (files)
 INSERT INTO files (resource_id, file_name, file_url, file_size_kb, mime_type) VALUES
     (1, 'er_diagram_3nf.png',         'https://cdn.taskmaster.uni/docs/er_diagram_3nf.png',         640,  'image/png'),
     (1, 'er_diagram_vector.svg',      'https://cdn.taskmaster.uni/docs/er_diagram_vector.svg',      185,  'image/svg+xml'),

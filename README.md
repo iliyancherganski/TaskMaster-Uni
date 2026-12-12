@@ -1,67 +1,142 @@
-# TaskMaster-Uni — Курсов проект по „Бази от данни“ (PostgreSQL + Чист SQL)
+# TaskMaster-Uni — Курсов проект по „Бази от данни“
 
-Опростена и модифицирана версия на `TaskMaster`, адаптирана специално за курсов проект по дисциплината **„Бази от данни“**. Всички ORM / Supabase абстракции и сложни странични модули са премахнати и заменени с директни параметризирани SQL заявки (`node-postgres / pg`) и съхранени процедури върху **PostgreSQL**.
-
----
-
-## 1. Премахнати модули и зависимости
-- Премахнати са изцяло: `StudyGroups`, `StudyGroupConnections`, `EducationalMaterials`, `Tasks_EducationalMaterials`, `IdeaBoards`, `IdeaNotes`, `IdeaStrings`, `Skills`, `UsersSkills`, `Softwares`, `Tasks_Softwares`.
-- Премахната е зависимостта към външната таблица `auth.users`, тригерът `handle_new_user()`, Supabase Storage и RLS политиките.
-- Премахнати са `@supabase/supabase-js` и `@supabase/ssr` — приложението не използва ORM.
+Уеб приложение за управление на проекти, задачи, подзадачи, екипи и ресурси, изградено с **Next.js 14 (App Router) + TypeScript + Tailwind CSS** и директна връзка към **PostgreSQL (Supabase)** чрез драйвера `pg` — **без ORM** и **без `SELECT *`**.
 
 ---
 
-## 2. Релационна схема (9 нормализирани таблици в 1NF, 2NF и 3NF)
-Дефинирана в [`database/01_schema.sql`](database/01_schema.sql). Всяка таблица съдържа минимум 3 полета, ясни `PRIMARY KEY`, `FOREIGN KEY`, `NOT NULL`, `UNIQUE` и `CHECK` ограничения:
+## ⚠️ Преглед на изпълнението спрямо заданието (вкл. какво остава!)
 
-1. `projects` — проекти (`id`, `name`, `description`, `start_date`, `is_archived`, `created_at`, `updated_at`)
-2. `statuses` — статуси на задачите (`id`, `name`, `description`, `color`, `position`, `is_done`, `created_at`)
-3. `users` — самостоятелна таблица за потребители (`id`, `full_name`, `email`, `role`, `avatar_url`, `is_active`, `created_at`)
-4. `tasks` — задачи и подзадачи чрез `parent_task_id` (`id`, `title`, `description`, `project_id`, `status_id`, `parent_task_id`, `due_date`, `position`, `is_archived`, `created_at`, `updated_at`)
-5. `tags` — тагове (`id`, `name`, `color`, `created_at`)
-6. `task_tags` — междинна таблица M:N между `tasks` и `tags` (`task_id`, `tag_id`, `assigned_at`)
-7. `task_assignments` — междинна таблица M:N между `tasks` и `users` (`task_id`, `user_id`, `assignment_role`, `assigned_at`)
-8. `resources` — логически прикачени ресурси към задачи (`id`, `task_id`, `name`, `resource_type`, `description`, `created_at`)
-9. `files` — конкретни файлове/URL адреси към ресурс (`id`, `resource_id`, `file_name`, `file_url`, `file_size_kb`, `mime_type`, `uploaded_at`)
+### ✅ Напълно изпълнени технически изисквания (част „Изработка на проекта — до 70 т.“)
+- **База от данни:** 12 нормализирани таблици в 1NF, 2NF и 3NF (изискване: минимум 7 таблици с ≥ 3 полета).
+- **Чист SQL без ORM и без `SELECT *`:** Всички заявки използват параметризиран SQL (`$1, $2, ...`) и явно изброяване на колоните.
+- **CRUD операции:** Пълен CRUD за основните таблици и добавяне/преглед/премахване за междинните таблици (виж бележката за `roles` по-долу).
+- **Търсения и справки:** 9 логически различни справки с `JOIN`, филтри и сортиране (`ORDER BY`) в таб **„Справки“** + SQL филтрация в Kanban и при назначаване на потребители (изискване: минимум 8).
+- **Съхранени процедури:** 6 процедури/функции в PostgreSQL (`database/03_stored_procedures.sql`), като **всички 5 задължителни категории се извикват директно от реалния UI** (без отделен учебен таб).
+
+### ❗ Неизпълнени / частично изпълнени условия (ВАЖНО преди предаване!)
+
+> [!WARNING]
+> **1. Частично изпълнено в кода — CRUD за таблица `roles`:**
+> Таблица `roles` съдържа 5 предварително заредени системни роли (`Administrator`, `Team Lead`, `Developer`, `QA Engineer`, `Viewer`), които управляват правата за достъп (RBAC). В момента в UI има само преглед/избор на роли, но **няма форма за добавяне, редакция и изтриване на самите роли**. Ако преподавателят изисква CRUD бутони и за справочната таблица `roles`, трябва да се добави малък таб „Роли“ в „Управление“.
+>
+> **2. Извън програмния код — Документация и защита (до 30 т. от PDF заданието):**
+> Следните изисквания от заданието трябва да се подготвят отделно преди изпита:
+> - **Обяснителна записка (документация)**, съдържаща:
+>   - Заглавна страница;
+>   - Увод в тематиката и описание на заданието;
+>   - Сравнение на съществуващи решения (плюсове, минуси и с какво нашето подобрява системата);
+>   - **ER / Релационен модел** (напр. в Oracle Data Modeler / dbdiagram.io) с пояснения за всяка от 12-те таблици;
+>   - Кратко описание на избраните средства за реализация (до 1 страница);
+>   - Описание на отделните модули + по-интересни фрагменти код и SQL с пояснения;
+>   - Ръководство за потребителя със скрийншоти;
+>   - Заключение и насоки за бъдещо развитие.
+> - **Кратък демонстрационен видео клип** (П.П.2), доказващ работоспособността на системата.
+> - **Съгласуване на тематиката и средствата** с преподавателя (П.П.).
 
 ---
 
-## 3. Отделни SQL файлове (`database/`)
-- `database/01_schema.sql` — DDL схема с всички 9 таблици, ограничения и индекси.
-- `database/02_seed_data.sql` — Примерни данни за всички 9 таблици.
-- `database/03_stored_procedures.sql` — 5 съхранени процедури / функции:
-  1. `sp_upsert_task` — INSERT / UPDATE с валидации на данните;
-  2. `sp_archive_or_delete_task` — DELETE или soft delete / архивиране;
-  3. `fn_project_workload_report` — справка с `JOIN` + `GROUP BY`;
-  4. `sp_create_task_with_relations` — транзакция върху 2+ таблици (`tasks`, `task_assignments`, `task_tags`, `resources`, `files`) с явни `COMMIT` и `ROLLBACK` при грешка;
-  5. `sp_get_user_task_metrics` *(OUT параметри)* и `fn_search_tasks_by_params` *(резултатен набор)* — търсене по параметри.
-- `database/04_reports_and_queries.sql` — Документация на 9 логически различни SQL справки (с `JOIN`, без `SELECT *`, с филтри и сортиране), покриващи изисквания (a) многокритериално търсене, (b) вложени заявки, (c) диапазони от дати/стойности и (d) `GROUP BY` с агрегации.
+## 1. Релационна схема и нормализация (`database/01_schema.sql`)
+
+Базата съдържа **12 таблици**, всяка с минимум 3 полета, ясни `PRIMARY KEY`, `FOREIGN KEY`, `NOT NULL`, `UNIQUE` и `CHECK` ограничения:
+
+| # | Таблица | Полета | Роля в схемата | Нормализация |
+|---|---------|--------|----------------|--------------|
+| 1 | `roles` | 5 | Роли и права за достъп (`admin`, `team_lead`, `developer`, `qa_engineer`, `viewer`) | 3NF (изнесена от `users`) |
+| 2 | `users` | 10 | Потребители със собствена автентикация (`scrypt` хеш, две имена, имейл, телефон, `role_id`) | 3NF |
+| 3 | `skills` | 4 | Умения (`Frontend`, `Backend`, `QA`, `DB`, `Designer`, `DevOps`) | 3NF |
+| 4 | `user_skills` | 3 | Междинна M:N таблица (`user_id`, `skill_id`, `assigned_at`) | 2NF/3NF |
+| 5 | `projects` | 7 | Проекти (име, описание, начална дата, архивиран) | 3NF |
+| 6 | `statuses` | 7 | Статуси / Kanban колони (име, цвят, позиция, `is_done`) | 3NF |
+| 7 | `tasks` | 12 | Задачи и подзадачи (`parent_task_id` self-FK, `budget_eur`, краен срок, статус, проект) | 3NF |
+| 8 | `tags` | 4 | Тагове с HEX цвят | 3NF |
+| 9 | `task_tags` | 3 | Междинна M:N таблица (`task_id`, `tag_id`, `assigned_at`) | 2NF/3NF |
+| 10 | `task_assignments` | 4 | Междинна M:N таблица (`task_id`, `user_id`, `assignment_role`, `assigned_at`) | 2NF/3NF |
+| 11 | `resources` | 7 | Прикачени ресурси към задачи (`image`, `video`, `file`, `link`, `display_width_pct` 0–100%) | 3NF |
+| 12 | `files` | 7 | Конкретни файлове/URL към ресурси (1:N към `resources`, не дублира `task_id`) | 3NF |
 
 ---
 
-## 4. Стартиране локално
+## 2. CRUD операции в приложението
 
-### Стъпка 1: Създаване и инициализация на PostgreSQL базата
-```bash
-psql -U postgres -c "CREATE DATABASE taskmaster_uni;"
-psql -U postgres -d taskmaster_uni -f database/01_schema.sql
-psql -U postgres -d taskmaster_uni -f database/02_seed_data.sql
-psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql
-```
+| Таблица | Create | Read | Update | Delete | Къде в интерфейса |
+|---------|--------|------|--------|--------|-------------------|
+| `projects` | ✅ | ✅ | ✅ | ✅ | Ляво меню (`Sidebar`) → Проект (+ Нов / Редакция / Изтриване) |
+| `statuses` | ✅ | ✅ | ✅ | ✅ | Kanban табло → „Нова статус колона“ и меню `⋯` на всяка колона |
+| `tasks` | ✅ | ✅ | ✅ | ✅ | Kanban табло / `TaskModal` (създаване, редакция, drag-and-drop, архивиране, изтриване, възстановяване) |
+| `users` | ✅ | ✅ | ✅ | ✅ | Регистрация, `UserProfileModal` (собствен профил / админ), таб „Управление“ → Потребители |
+| `skills` | ✅ | ✅ | ✅ | ✅ | Таб „Управление“ → Умения |
+| `tags` | ✅ | ✅ | ✅ | ✅ | Таб „Управление“ → Тагове + бързо добавяне в `TaskModal` |
+| `resources` & `files` | ✅ | ✅ | ✅ | ✅ | `TaskModal` → Drag & Drop / „Добави ресурс“ (Supabase Storage), оразмеряване `%`, изтриване |
+| `task_assignments` (M:N) | ✅ | ✅ | ✅ | ✅ | `TaskModal` → Назначени потребители (карти + роля `owner`/`assignee`/`reviewer`) |
+| `task_tags` (M:N) | ✅ | ✅ | — | ✅ | `TaskModal` → Тагове (dropdown по азбучен ред) |
+| `user_skills` (M:N) | ✅ | ✅ | — | ✅ | Регистрация, `UserProfileModal` и „Управление“ → Потребители |
+| `roles` | ❌* | ✅ | ❌* | ❌* | Заредени от `02_seed_data.sql`; избират се при потребители (виж бележката горе) |
 
-### Стъпка 2: Конфигурация на `.env.local`
-```bash
-cp .env.example .env.local
-```
-Задайте вашия PostgreSQL connection string в `.env.local`:
+---
+
+## 3. Съхранени процедури и функции (`database/03_stored_procedures.sql`)
+
+Всички 5 задължителни вида процедури са дефинирани в PostgreSQL (PL/pgSQL) и се извикват директно от реални действия в интерфейса:
+
+| Изискване от заданието | Име на процедура/функция | Къде се извиква в UI | Какво прави |
+|------------------------|--------------------------|----------------------|-------------|
+| **(1) INSERT/UPDATE с валидации** | `sp_upsert_task` (+ `sp_update_task_budget`) | Редакция на задача/подзадача в `TaskModal` (`PATCH /api/tasks/[id]`) | Валидира заглавие, бюджет ≥ 0, активен проект, статус, липса на цикличност и правилото `SUM(подзадачи) < бюджет на родителя`. |
+| **(2) DELETE / Soft delete (архивиране)** | `sp_archive_or_delete_task` | Бутони **„Архивирай“** и **„Изтрий“** в Kanban карта и `TaskModal` (`DELETE /api/tasks/[id]`) | Архивира (`is_archived = TRUE`) или изтрива каскадно задачата и подзадачите ѝ; връща `OUT` брой засегнати редове и съобщение. |
+| **(3) Справка с JOIN + GROUP BY** | `fn_project_workload_report` | Таб **„Справки“** → **Справка 3: Статистика по проекти** | Изпълнява `JOIN` между `projects`, `tasks`, `statuses`, `task_assignments`, `resources` с `GROUP BY` и агрегации (`COUNT`). |
+| **(4) Транзакция върху 2+ таблици (COMMIT/ROLLBACK)** | `sp_create_task_with_relations` | Създаване на нова задача/подзадача в `TaskModal` (`POST /api/tasks`) | Атомарно записва в 3 таблици (`tasks`, `task_tags`, `task_assignments`). При невалиден/неактивен потребител, таг или надвишен бюджет изпълнява явен `ROLLBACK`; при успех — `COMMIT`. |
+| **(5) Търсене по параметри с OUT параметри / таблица** | `sp_get_user_task_metrics` (+ `fn_search_tasks_by_params`) | **Профил на потребител (`UserProfileModal`)** → секция „Статистика по задачи“ (`GET /api/users/[id]/metrics`) | Приема `user_id` и филтър по роля (`owner`/`assignee`/`reviewer`) и връща чрез `OUT` параметри общо задачи, завършени, просрочени и най-близък срок. |
+
+---
+
+## 4. Търсения и справки (`src/lib/db/reports.ts` и `database/04_reports_and_queries.sql`)
+
+В таб **„Справки“** са реализирани **9 логически различни SQL справки** (изискване: минимум 8), всяка с `JOIN`, без `SELECT *`, с потребителски филтри и сортиране (`ORDER BY` ASC/DESC):
+
+| # | Справка | Покрито изискване |
+|---|---------|-------------------|
+| 1 | Задачи в диапазон от крайни срокове | **(c) Диапазон от данни (дати)** + `JOIN` |
+| 2 | Задачи с брой участници над средното | **(b) Вложена заявка (Subquery)** в `HAVING` и `SELECT` + `JOIN` |
+| 3 | Статистика по проекти (`fn_project_workload_report`) | **(d) `GROUP BY`** + **Процедура 3** + `JOIN` |
+| 4 | Натовареност по потребители и умения | **(d) `GROUP BY`** + **(a) Няколко критерия** + `STRING_AGG` + `JOIN` |
+| 5 | Просрочени задачи | **(a) Филтри** + **(c) Сравнение на дати** + `JOIN` |
+| 6 | Йерархия задачи → подзадачи | Self-`JOIN` + агрегации |
+| 7 | Прикачени ресурси и файлове | 4-табличен `JOIN` + **(c) Диапазон по размер (KB)** |
+| 8 | Потребители без активни задачи | **(b) Вложена заявка (`NOT EXISTS`)** + `JOIN` |
+| 9 | Общ бюджет по тагове (само родителски задачи) | **(d) `GROUP BY` + `SUM`** + `JOIN` |
+
+Допълнително, **Kanban таблото** (`GET /api/board`) изпълнява многокритерийно SQL търсене с `WITH RECURSIVE` (по проект, текст `ILIKE`, потребител „Моите задачи“ / избран потребител, таг и архивирани), а изборът на потребители (`GET /api/users`) филтрира чрез SQL по име, роля и умение (`EXISTS` върху `user_skills`).
+
+---
+
+## 5. Инсталация и стартиране
+
+### 1. Инициализация на базата данни (PostgreSQL / Supabase SQL Editor)
+Изпълнете SQL файловете в следния ред:
+1. `database/01_schema.sql` — създаване на 12-те таблици, ограничения и индекси
+2. `database/02_seed_data.sql` — примерни данни (потребителите са с парола `123456`)
+3. `database/03_stored_procedures.sql` — всички съхранени процедури и функции
+
+*(При надграждане на вече съществуваща база без изтриване на данни може да се използва `database/05_resources_storage_migration.sql` и повторно изпълнение на `database/03_stored_procedures.sql`.)*
+
+### 2. Конфигурация (`.env.local`)
 ```env
-DATABASE_URL=postgresql://postgres:postgres@localhost:5432/taskmaster_uni
-DATABASE_SSL=false
+DATABASE_URL=postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres
+DATABASE_SSL=true
+AUTH_SECRET=random-secret-key
+
+# За качване на файлове/снимки/видеа в Supabase Storage (public bucket "task-resources"):
+SUPABASE_URL=https://<ref>.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=<service-role-or-secret-key>
+SUPABASE_STORAGE_BUCKET=task-resources
 ```
 
-### Стъпка 3: Инсталация и стартиране на приложението
+### 3. Стартиране на приложението
 ```bash
 npm install
 npm run dev
 ```
-Отворете `http://localhost:3000`.
+Отворете `http://localhost:3000`. Примерни акаунти (парола `123456`):
+- **Administrator:** `iliyan@taskmaster.uni`
+- **Team Lead:** `maria@taskmaster.uni`
+- **Developer:** `petar@taskmaster.uni`
+- **Viewer:** `anna@taskmaster.uni`

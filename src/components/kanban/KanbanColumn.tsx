@@ -27,6 +27,7 @@ interface KanbanColumnProps {
   onEditColumn: (status: Status) => void;
   onDeleteColumn: (statusId: number) => void;
   onOpenSubtask: (subtask: TaskWithDetails) => void;
+  onSelectUser?: (userId: number) => void;
 }
 
 export function KanbanColumn({
@@ -41,6 +42,7 @@ export function KanbanColumn({
   onEditColumn,
   onDeleteColumn,
   onOpenSubtask,
+  onSelectUser,
 }: KanbanColumnProps) {
   const { setNodeRef, isOver } = useDroppable({
     id: `col-${status.id}`,
@@ -144,6 +146,7 @@ export function KanbanColumn({
               onArchive={onArchiveTask}
               onDelete={onDeleteTask}
               onOpenSubtask={onOpenSubtask}
+              onSelectUser={onSelectUser}
             />
           ))}
         </SortableContext>

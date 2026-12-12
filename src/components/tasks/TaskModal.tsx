@@ -9,6 +9,11 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -20,6 +25,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { UserCard } from "@/components/users/UserCard";
+import { TaskResourcesSection } from "@/components/tasks/TaskResourcesSection";
 import { getInitials } from "@/lib/utils";
 
 function formatMonthDay(dateStr?: string | null): string | null {
@@ -34,6 +41,8 @@ import {
   Project,
   ResourceType,
   ResourceWithFiles,
+  Role,
+  Skill,
   Status,
   Tag,
   TaskWithDetails,
@@ -45,7 +54,6 @@ import {
   Plus,
   Trash2,
   Archive,
-  Paperclip,
   ExternalLink,
   Tag as TagIcon,
   Users as UsersIcon,
@@ -53,8 +61,12 @@ import {
   CornerDownRight,
   ArrowUpLeft,
   Calendar,
+  Check,
+  ChevronDown,
   ChevronRight,
   FolderKanban,
+  Search,
+  UploadCloud,
   X,
 } from "lucide-react";
 
@@ -65,14 +77,19 @@ interface TaskModalProps {
   defaultStatusId?: number;
   defaultParentTaskId?: number | null;
   defaultProjectId?: number;
+  currentUser: User;
+  canEditTasks: boolean;
   allTasks: TaskWithDetails[];
   statuses: Status[];
   projects: Project[];
+  roles: Role[];
+  skills: Skill[];
   tags: Tag[];
   users: User[];
   onRefresh: () => Promise<void>;
   onNavigateToTaskById: (taskId: number) => void;
   onCreateSubtask: (parentTask: TaskWithDetails) => void;
+  onSelectUser?: (userId: number) => void;
 }
 
 export function TaskModal({
@@ -82,16 +99,29 @@ export function TaskModal({
   defaultStatusId,
   defaultParentTaskId,
   defaultProjectId,
+  currentUser,
+  canEditTasks,
   allTasks,
   statuses,
   projects,
+  roles,
+  skills,
   tags,
   users,
   onRefresh,
   onNavigateToTaskById,
   onCreateSubtask,
+  onSelectUser,
 }: TaskModalProps) {
   const isExisting = Boolean(task?.id);
+  const isAssignedToCurrentUser = Boolean(
+    task?.assignments?.some((a) => a.user_id === currentUser.id)
+  );
+  const canEditThisTask = !isExisting
+    ? canEditTasks
+    : canEditTasks || isAssignedToCurrentUser;
+  const canHardDelete =
+    currentUser.role_code === "admin" || currentUser.role_code === "team_lead";
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -148,27 +178,39 @@ export function TaskModal({
   const [newTagName, setNewTagName] = useState("");
   const [newTagColor, setNewTagColor] = useState("#3b82f6");
 
-  // Quick Add Resource + File
-  const [showAddResource, setShowAddResource] = useState(false);
-  const [resName, setResName] = useState("");
-  const [resType, setResType] = useState<ResourceType>("document");
-  const [resDesc, setResDesc] = useState("");
-  const [fileName, setFileName] = useState("");
-  const [fileUrl, setFileUrl] = useState("");
-  const [fileSizeKb, setFileSizeKb] = useState("120");
+  // Upload / Drag-and-drop state for resources
+  const [isUploadingResource, setIsUploadingResource] = useState(false);
+  const [isModalDragging, setIsModalDragging] = useState(false);
+  const dragDepthRef = React.useRef(0);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // SQL User Filter state (по име, роля и умение)
+  const [userSearch, setUserSearch] = useState("");
+  const [userRoleFilter, setUserRoleFilter] = useState("all");
+  const [userSkillFilter, setUserSkillFilter] = useState("all");
+  const [filteredUsers, setFilteredUsers] = useState<User[]>(users);
+  const [isFilteringUsers, setIsFilteringUsers] = useState(false);
+
   const activeProjects = projects.filter((p) => !p.is_archived || p.id === task?.project_id);
+  const sortedTags = React.useMemo(
+    () => [...tags].sort((a, b) => a.name.localeCompare(b.name, "bg")),
+    [tags]
+  );
 
   useEffect(() => {
     if (!isOpen) return;
     setError(null);
     setFeedback(null);
-    setShowAddResource(false);
     setShowNewTag(false);
+    setIsModalDragging(false);
+    dragDepthRef.current = 0;
+    setUserSearch("");
+    setUserRoleFilter("all");
+    setUserSkillFilter("all");
+    setFilteredUsers(users);
 
     if (task) {
       setTitle(task.title);
@@ -201,7 +243,45 @@ export function TaskModal({
       setAssignments([]);
       setResources([]);
     }
-  }, [isOpen, task, defaultStatusId, defaultParentTaskId, defaultProjectId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, task?.id, defaultStatusId, defaultParentTaskId, defaultProjectId]);
+
+  // Филтрация на потребителите през SQL (GET /api/users?search=...&roleId=...&skillId=...)
+  useEffect(() => {
+    if (!isOpen) return;
+    const hasFilter =
+      userSearch.trim().length > 0 ||
+      userRoleFilter !== "all" ||
+      userSkillFilter !== "all";
+
+    if (!hasFilter) {
+      setFilteredUsers(users);
+      setIsFilteringUsers(false);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setIsFilteringUsers(true);
+      try {
+        const res = await api.listUsers({
+          search: userSearch.trim() || undefined,
+          roleId: userRoleFilter !== "all" ? userRoleFilter : undefined,
+          skillId: userSkillFilter !== "all" ? userSkillFilter : undefined,
+        });
+        if (!cancelled) setFilteredUsers(res);
+      } catch {
+        if (!cancelled) setFilteredUsers(users);
+      } finally {
+        if (!cancelled) setIsFilteringUsers(false);
+      }
+    }, 200);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isOpen, userSearch, userRoleFilter, userSkillFilter, users]);
 
   const toggleTag = (id: number) => {
     setSelectedTagIds((prev) =>
@@ -237,42 +317,41 @@ export function TaskModal({
     }
   };
 
-  const handleAddResource = async () => {
-    if (!task?.id) return;
-    if (resName.trim().length < 2 || !fileUrl.trim()) {
-      setError("Въведете име на ресурса и валиден URL (http://, https:// или /).");
-      return;
-    }
+  const handleUploadResourceFiles = async (
+    files: File[],
+    options?: { category?: ResourceType; name?: string; description?: string }
+  ) => {
+    dragDepthRef.current = 0;
+    setIsModalDragging(false);
+    if (!task?.id || files.length === 0) return;
+    setIsUploadingResource(true);
     setError(null);
     try {
-      const created = await api.createResource({
-        task_id: task.id,
-        name: resName.trim(),
-        resource_type: resType,
-        description: resDesc.trim() || null,
-        file_name: fileName.trim() || resName.trim(),
-        file_url: fileUrl.trim(),
-        file_size_kb: Number(fileSizeKb) || 0,
-      });
-      setResources((prev) => [created, ...prev]);
-      setResName("");
-      setResDesc("");
-      setFileName("");
-      setFileUrl("");
-      setShowAddResource(false);
-      await onRefresh();
+      const uploadedItems: ResourceWithFiles[] = [];
+      for (const file of files) {
+        const fd = new FormData();
+        fd.append("file", file);
+        fd.append("task_id", String(task.id));
+        if (options?.category && options.category !== "link") {
+          fd.append("resource_type", options.category);
+        }
+        if (options?.name && files.length === 1) {
+          fd.append("name", options.name);
+        }
+        if (options?.description) {
+          fd.append("description", options.description);
+        }
+        const created = await api.uploadResourceFile(fd);
+        uploadedItems.push(created);
+      }
+      if (uploadedItems.length > 0) {
+        setResources((prev) => [...uploadedItems.reverse(), ...prev]);
+        await onRefresh();
+      }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Грешка при добавяне на ресурс");
-    }
-  };
-
-  const handleDeleteResource = async (resourceId: number) => {
-    try {
-      await api.deleteResource(resourceId);
-      setResources((prev) => prev.filter((r) => r.id !== resourceId));
-      await onRefresh();
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Грешка при изтриване на ресурс");
+      setError(err instanceof Error ? err.message : "Грешка при качване на файла");
+    } finally {
+      setIsUploadingResource(false);
     }
   };
 
@@ -336,9 +415,61 @@ export function TaskModal({
     }
   };
 
+  // Глобален reset при drop / dragend, за да не остава синьото поле активно
+  useEffect(() => {
+    if (!isModalDragging) return;
+    const resetDrag = () => {
+      dragDepthRef.current = 0;
+      setIsModalDragging(false);
+    };
+    window.addEventListener("drop", resetDrag);
+    window.addEventListener("dragend", resetDrag);
+    return () => {
+      window.removeEventListener("drop", resetDrag);
+      window.removeEventListener("dragend", resetDrag);
+    };
+  }, [isModalDragging]);
+
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && !isSubmitting && onClose()}>
-      <DialogContent className="w-[95vw] sm:w-[85vw] lg:w-[75vw] max-w-none max-h-[90vh] overflow-y-auto">
+      <DialogContent
+        className="w-[95vw] sm:w-[85vw] lg:w-[75vw] max-w-none max-h-[90vh] p-0 overflow-hidden"
+        onDragEnter={(e) => {
+          if (!isExisting || !task || !canEditThisTask) return;
+          if (!e.dataTransfer.types.includes("Files")) return;
+          e.preventDefault();
+          dragDepthRef.current += 1;
+          setIsModalDragging(true);
+        }}
+        onDragOver={(e) => {
+          if (!isExisting || !task || !canEditThisTask) return;
+          if (!e.dataTransfer.types.includes("Files")) return;
+          e.preventDefault();
+        }}
+        onDragLeave={(e) => {
+          if (!isExisting || !task || !canEditThisTask) return;
+          e.preventDefault();
+          dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+          if (dragDepthRef.current === 0) setIsModalDragging(false);
+        }}
+        onDrop={(e) => {
+          dragDepthRef.current = 0;
+          setIsModalDragging(false);
+          if (!isExisting || !task || !canEditThisTask) return;
+          if (!e.dataTransfer.files || e.dataTransfer.files.length === 0) return;
+          e.preventDefault();
+          void handleUploadResourceFiles(Array.from(e.dataTransfer.files));
+        }}
+      >
+        {isModalDragging && (
+          <div className="pointer-events-none absolute inset-3 z-50 rounded-2xl border-2 border-dashed border-primary bg-primary/10 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2 text-primary">
+            <UploadCloud className="h-10 w-10" />
+            <span className="text-sm font-bold">
+              Пуснете файла тук, за да го качите към задачата
+            </span>
+          </div>
+        )}
+        <div className="max-h-[90vh] overflow-y-auto p-6">
         <form onSubmit={handleSave} className="space-y-4">
           {/* Breadcrumb Path Bar: Проект / Родител / ... / Текуща задача */}
           <nav
@@ -418,6 +549,12 @@ export function TaskModal({
             </div>
           )}
 
+          {!canEditThisTask && (
+            <div className="rounded-xl bg-amber-50 border border-amber-300/80 px-3 py-2 text-xs text-amber-800">
+              Режим само за преглед — можете да редактирате само задачи, към които сте назначен.
+            </div>
+          )}
+
           {error && (
             <div className="rounded-lg bg-destructive/10 border border-destructive/30 p-3 text-xs text-destructive">
               {error}
@@ -429,8 +566,8 @@ export function TaskModal({
             </div>
           )}
 
-          {/* Core Fields */}
-          <div className="space-y-3">
+          {/* Core Fields: Title & Description */}
+          <fieldset disabled={!canEditThisTask} className="space-y-3 disabled:opacity-80">
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold">Заглавие на задачата *</Label>
               <Input
@@ -451,16 +588,258 @@ export function TaskModal({
                 className="text-xs"
               />
             </div>
+          </fieldset>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {/* Left: Assignees | Right: 5 stacked fields (Тагове, Проект, Статус, Бюджет, Краен срок) */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            {/* Assignees (Left) */}
+            <div className="lg:col-span-7 rounded-xl border p-3.5 space-y-2.5 bg-muted/20">
+              <div className="flex items-center justify-between gap-2">
+                <Label className="text-xs font-semibold flex items-center gap-1.5">
+                  <UsersIcon className="h-3.5 w-3.5 text-primary" />
+                  Назначени потребители ({assignments.length})
+                </Label>
+                {(userSearch || userRoleFilter !== "all" || userSkillFilter !== "all") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUserSearch("");
+                      setUserRoleFilter("all");
+                      setUserSkillFilter("all");
+                    }}
+                    className="text-[10px] text-primary hover:underline cursor-pointer"
+                  >
+                    Изчисти филтри
+                  </button>
+                )}
+              </div>
+
+              {/* Филтрация на потребители по име, роля и умение */}
+              {canEditThisTask && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                  <div className="relative">
+                    <Search className="h-3 w-3 text-muted-foreground absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Input
+                      value={userSearch}
+                      onChange={(e) => setUserSearch(e.target.value)}
+                      placeholder="Търси по име..."
+                      className="h-7 pl-6 pr-2 text-[11px] bg-background"
+                    />
+                  </div>
+                  <Select value={userRoleFilter} onValueChange={setUserRoleFilter}>
+                    <SelectTrigger className="h-7 text-[11px] bg-background">
+                      <SelectValue placeholder="Всички роли" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all" className="text-xs">Всички роли</SelectItem>
+                      {roles.map((r) => (
+                        <SelectItem key={r.id} value={String(r.id)} className="text-xs">
+                          {r.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Select value={userSkillFilter} onValueChange={setUserSkillFilter}>
+                    <SelectTrigger className="h-7 text-[11px] bg-background">
+                      <SelectValue placeholder="Всички умения" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all" className="text-xs">Всички умения</SelectItem>
+                      {skills.map((sk) => (
+                        <SelectItem key={sk.id} value={String(sk.id)} className="text-xs">
+                          {sk.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              {canEditThisTask ? (
+                <div className="max-h-[310px] overflow-y-auto pr-0.5">
+                  {isFilteringUsers ? (
+                    <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground py-2">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> Търсене...
+                    </span>
+                  ) : filteredUsers.length > 0 ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {filteredUsers.map((u) => {
+                        const existing = assignments.find((a) => a.user_id === u.id);
+                        return (
+                          <UserCard
+                            key={u.id}
+                            user={u}
+                            selected={Boolean(existing)}
+                            assignmentRole={existing?.assignment_role}
+                            onAssignmentRoleChange={(role) => updateAssignmentRole(u.id, role)}
+                            onClick={() => toggleAssignee(u.id)}
+                          />
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <span className="text-[11px] text-muted-foreground italic py-2 block">
+                      Няма потребители по зададените критерии.
+                    </span>
+                  )}
+                </div>
+              ) : assignments.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {assignments.map((a) => {
+                    const u = users.find((x) => x.id === a.user_id);
+                    if (!u) return null;
+                    return (
+                      <UserCard
+                        key={a.user_id}
+                        user={u}
+                        selected
+                        assignmentRole={a.assignment_role}
+                        onClick={() => onSelectUser?.(u.id)}
+                      />
+                    );
+                  })}
+                </div>
+              ) : (
+                <span className="text-[11px] text-muted-foreground italic block">
+                  Няма назначени потребители.
+                </span>
+              )}
+            </div>
+
+            {/* Right Column: 5 sections (Тагове, Проект, Статус, Бюджет, Краен срок) */}
+            <div className="lg:col-span-5 rounded-xl border p-3.5 space-y-3 bg-muted/20">
+              {/* 1. Тагове (Dropdown по азбучен ред) */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold flex items-center gap-1.5">
+                    <TagIcon className="h-3.5 w-3.5 text-primary" />
+                    Тагове
+                  </Label>
+                  {canEditThisTask && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 px-2 text-[11px]"
+                      onClick={() => setShowNewTag(!showNewTag)}
+                    >
+                      <Plus className="h-3 w-3 mr-1" /> Нов таг
+                    </Button>
+                  )}
+                </div>
+
+                {showNewTag && canEditThisTask && (
+                  <div className="flex items-center gap-1.5 pb-1">
+                    <Input
+                      placeholder="Име на таг..."
+                      value={newTagName}
+                      onChange={(e) => setNewTagName(e.target.value)}
+                      className="h-8 text-xs bg-background"
+                    />
+                    <input
+                      type="color"
+                      value={newTagColor}
+                      onChange={(e) => setNewTagColor(e.target.value)}
+                      className="h-8 w-10 rounded border bg-background"
+                    />
+                    <Button type="button" size="sm" className="h-8 text-xs shrink-0" onClick={handleCreateQuickTag}>
+                      Добави
+                    </Button>
+                  </div>
+                )}
+
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      disabled={!canEditThisTask}
+                      className="w-full h-9 px-3 rounded-md border border-input bg-background text-xs flex items-center justify-between gap-2 text-left hover:bg-muted/40 transition-colors disabled:opacity-60 cursor-pointer"
+                    >
+                      <span className="truncate text-foreground">
+                        {selectedTagIds.length > 0
+                          ? `Избрани тагове (${selectedTagIds.length})`
+                          : "Избери тагове..."}
+                      </span>
+                      <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent align="start" className="w-72 p-1.5">
+                    <div className="max-h-56 overflow-y-auto space-y-0.5">
+                      {sortedTags.map((tg) => {
+                        const active = selectedTagIds.includes(tg.id);
+                        return (
+                          <button
+                            key={tg.id}
+                            type="button"
+                            onClick={() => toggleTag(tg.id)}
+                            className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-xs transition-colors cursor-pointer ${
+                              active ? "bg-primary/10 font-semibold" : "hover:bg-muted/60"
+                            }`}
+                          >
+                            <span className="inline-flex items-center gap-2 min-w-0">
+                              <span
+                                className="h-2.5 w-2.5 rounded-full shrink-0"
+                                style={{ backgroundColor: tg.color }}
+                              />
+                              <span className="truncate">{tg.name}</span>
+                            </span>
+                            {active && <Check className="h-3.5 w-3.5 text-primary shrink-0" />}
+                          </button>
+                        );
+                      })}
+                      {sortedTags.length === 0 && (
+                        <div className="px-2.5 py-2 text-xs text-muted-foreground">
+                          Няма налични тагове.
+                        </div>
+                      )}
+                    </div>
+                  </PopoverContent>
+                </Popover>
+
+                {selectedTagIds.length > 0 && (
+                  <div className="flex flex-wrap gap-1 pt-0.5">
+                    {sortedTags
+                      .filter((tg) => selectedTagIds.includes(tg.id))
+                      .map((tg) => (
+                        <span
+                          key={tg.id}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border"
+                          style={{
+                            backgroundColor: `${tg.color}18`,
+                            borderColor: `${tg.color}50`,
+                            color: tg.color,
+                          }}
+                        >
+                          <span
+                            className="h-1.5 w-1.5 rounded-full"
+                            style={{ backgroundColor: tg.color }}
+                          />
+                          {tg.name}
+                          {canEditThisTask && (
+                            <button
+                              type="button"
+                              onClick={() => toggleTag(tg.id)}
+                              className="ml-0.5 hover:opacity-70 cursor-pointer"
+                              title="Премахни таг"
+                            >
+                              <X className="h-2.5 w-2.5" />
+                            </button>
+                          )}
+                        </span>
+                      ))}
+                  </div>
+                )}
+              </div>
+
+              {/* 2. Проект */}
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold">Проект *</Label>
                 <Select
                   value={projectId}
                   onValueChange={setProjectId}
-                  disabled={Boolean(parentTaskObj)}
+                  disabled={!canEditThisTask || Boolean(parentTaskObj)}
                 >
-                  <SelectTrigger className="h-9 text-xs">
+                  <SelectTrigger className="h-9 text-xs bg-background">
                     <SelectValue placeholder="Избери проект" />
                   </SelectTrigger>
                   <SelectContent>
@@ -473,10 +852,11 @@ export function TaskModal({
                 </Select>
               </div>
 
+              {/* 3. Статус */}
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold">Статус *</Label>
-                <Select value={statusId} onValueChange={setStatusId}>
-                  <SelectTrigger className="h-9 text-xs">
+                <Select value={statusId} onValueChange={setStatusId} disabled={!canEditThisTask}>
+                  <SelectTrigger className="h-9 text-xs bg-background">
                     <SelectValue placeholder="Избери статус" />
                   </SelectTrigger>
                   <SelectContent>
@@ -492,6 +872,7 @@ export function TaskModal({
                 </Select>
               </div>
 
+              {/* 4. Бюджет (€) */}
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold">Бюджет (€) *</Label>
                 <Input
@@ -499,158 +880,28 @@ export function TaskModal({
                   min={0}
                   step="10"
                   value={budgetEur}
+                  disabled={!canEditThisTask}
                   onChange={(e) => setBudgetEur(e.target.value)}
-                  className="h-9 text-xs font-mono"
+                  className="h-9 text-xs font-mono bg-background"
                 />
                 {parentTaskObj && (
                   <p className="text-[10px] text-muted-foreground">
-                    Бюджет на родителя: <span className="font-mono font-semibold">€{parentTaskObj.budget_eur}</span>
+                    Бюджет на родителя:{" "}
+                    <span className="font-mono font-semibold">€{parentTaskObj.budget_eur}</span>
                   </p>
                 )}
               </div>
 
+              {/* 5. Краен срок */}
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold">Краен срок</Label>
                 <Input
                   type="date"
                   value={dueDate}
+                  disabled={!canEditThisTask}
                   onChange={(e) => setDueDate(e.target.value)}
-                  className="h-9 text-xs"
+                  className="h-9 text-xs bg-background"
                 />
-              </div>
-            </div>
-          </div>
-
-          {/* Assignees (Left) & Tags (Right) on one row */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Assignees (Left) */}
-            <div className="rounded-xl border p-3 space-y-2.5 bg-muted/20">
-              <Label className="text-xs font-semibold flex items-center gap-1.5">
-                <UsersIcon className="h-3.5 w-3.5 text-primary" />
-                Назначени потребители
-              </Label>
-
-              <div className="flex flex-wrap gap-1.5">
-                {users.map((u) => {
-                  const assigned = assignments.some((a) => a.user_id === u.id);
-                  return (
-                    <button
-                      type="button"
-                      key={u.id}
-                      onClick={() => toggleAssignee(u.id)}
-                      className={`px-2.5 py-1 rounded-lg text-xs border transition-all cursor-pointer ${
-                        assigned
-                          ? "bg-primary text-primary-foreground border-primary font-semibold"
-                          : "bg-background hover:bg-muted text-foreground border-border"
-                      }`}
-                    >
-                      {u.full_name} {!u.is_active && "(неактивен)"}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {assignments.length > 0 && (
-                <div className="space-y-1.5 pt-1">
-                  {assignments.map((a) => {
-                    const u = users.find((x) => x.id === a.user_id);
-                    return (
-                      <div
-                        key={a.user_id}
-                        className="flex items-center justify-between gap-2 p-2 rounded-lg bg-background border text-xs"
-                      >
-                        <span className="font-medium truncate">{u?.full_name || `User #${a.user_id}`}</span>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <Select
-                            value={a.assignment_role}
-                            onValueChange={(v) =>
-                              updateAssignmentRole(a.user_id, v as AssignmentRole)
-                            }
-                          >
-                            <SelectTrigger className="h-7 w-28 text-[11px]">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="owner">owner</SelectItem>
-                              <SelectItem value="assignee">assignee</SelectItem>
-                              <SelectItem value="reviewer">reviewer</SelectItem>
-                            </SelectContent>
-                          </Select>
-                          <button
-                            type="button"
-                            onClick={() => toggleAssignee(a.user_id)}
-                            className="text-muted-foreground hover:text-destructive"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Tags (Right) */}
-            <div className="rounded-xl border p-3 space-y-2 bg-muted/20">
-              <div className="flex items-center justify-between">
-                <Label className="text-xs font-semibold flex items-center gap-1.5">
-                  <TagIcon className="h-3.5 w-3.5 text-primary" />
-                  Тагове
-                </Label>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-6 text-[11px]"
-                  onClick={() => setShowNewTag(!showNewTag)}
-                >
-                  <Plus className="h-3 w-3 mr-1" /> Нов таг
-                </Button>
-              </div>
-
-              {showNewTag && (
-                <div className="flex items-center gap-2 pt-1">
-                  <Input
-                    placeholder="Име на таг..."
-                    value={newTagName}
-                    onChange={(e) => setNewTagName(e.target.value)}
-                    className="h-8 text-xs"
-                  />
-                  <input
-                    type="color"
-                    value={newTagColor}
-                    onChange={(e) => setNewTagColor(e.target.value)}
-                    className="h-8 w-10 rounded border"
-                  />
-                  <Button type="button" size="sm" className="h-8 text-xs" onClick={handleCreateQuickTag}>
-                    Добави
-                  </Button>
-                </div>
-              )}
-
-              <div className="flex flex-wrap gap-1.5">
-                {tags.map((tg) => {
-                  const active = selectedTagIds.includes(tg.id);
-                  return (
-                    <button
-                      type="button"
-                      key={tg.id}
-                      onClick={() => toggleTag(tg.id)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-all cursor-pointer ${
-                        active ? "ring-2 ring-primary/40 shadow-xs" : "opacity-60 hover:opacity-100"
-                      }`}
-                      style={{
-                        backgroundColor: active ? `${tg.color}25` : "transparent",
-                        borderColor: `${tg.color}60`,
-                        color: tg.color,
-                      }}
-                    >
-                      <span className="h-2 w-2 rounded-full" style={{ backgroundColor: tg.color }} />
-                      {tg.name}
-                    </button>
-                  );
-                })}
               </div>
             </div>
           </div>
@@ -805,16 +1056,23 @@ export function TaskModal({
                               <div className="flex items-center -space-x-1.5">
                                 {st.assignments && st.assignments.length > 0 ? (
                                   st.assignments.map((a) => (
-                                    <Avatar
+                                    <button
                                       key={a.user_id}
-                                      className="h-5 w-5 ring-1 ring-background"
-                                      title={a.user_full_name}
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        onSelectUser?.(a.user_id);
+                                      }}
+                                      className="rounded-full hover:scale-110 hover:z-10 transition-transform cursor-pointer"
+                                      title={`${a.user_full_name || `User #${a.user_id}`} — кликни за профил`}
                                     >
-                                      {a.user_avatar_url && <AvatarImage src={a.user_avatar_url} />}
-                                      <AvatarFallback className="text-[8px] font-semibold bg-slate-200 text-slate-700">
-                                        {getInitials(a.user_full_name || "U")}
-                                      </AvatarFallback>
-                                    </Avatar>
+                                      <Avatar className="h-5 w-5 ring-1 ring-background">
+                                        {a.user_avatar_url && <AvatarImage src={a.user_avatar_url} />}
+                                        <AvatarFallback className="text-[8px] font-semibold bg-slate-200 text-slate-700">
+                                          {getInitials(a.user_full_name || "U")}
+                                        </AvatarFallback>
+                                      </Avatar>
+                                    </button>
                                   ))
                                 ) : (
                                   <span className="italic opacity-60">—</span>
@@ -833,118 +1091,22 @@ export function TaskModal({
                 )}
               </div>
 
-              {/* Resources & Files (3NF) */}
-              <div className="rounded-xl border p-3 space-y-2 bg-muted/20">
-                <div className="flex items-center justify-between">
-                  <Label className="text-xs font-semibold flex items-center gap-1.5">
-                    <Paperclip className="h-3.5 w-3.5 text-primary" />
-                    Ресурси и файлове ({resources.length})
-                  </Label>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-6 text-[11px]"
-                    onClick={() => setShowAddResource(!showAddResource)}
-                  >
-                    <Plus className="h-3 w-3 mr-1" /> Прикачи
-                  </Button>
-                </div>
-
-                {showAddResource && (
-                  <div className="p-2.5 rounded-lg bg-background border space-y-2 text-xs">
-                    <Input
-                      placeholder="Име на ресурс (напр. ER диаграма)"
-                      value={resName}
-                      onChange={(e) => setResName(e.target.value)}
-                      className="h-7 text-xs"
-                    />
-                    <div className="grid grid-cols-2 gap-2">
-                      <Select value={resType} onValueChange={(v) => setResType(v as ResourceType)}>
-                        <SelectTrigger className="h-7 text-xs">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="document">document</SelectItem>
-                          <SelectItem value="image">image</SelectItem>
-                          <SelectItem value="link">link</SelectItem>
-                          <SelectItem value="archive">archive</SelectItem>
-                          <SelectItem value="other">other</SelectItem>
-                        </SelectContent>
-                      </Select>
-                      <Input
-                        type="number"
-                        min={0}
-                        placeholder="Размер (KB)"
-                        value={fileSizeKb}
-                        onChange={(e) => setFileSizeKb(e.target.value)}
-                        className="h-7 text-xs"
-                      />
-                    </div>
-                    <Input
-                      placeholder="Име на файл (напр. spec.pdf)"
-                      value={fileName}
-                      onChange={(e) => setFileName(e.target.value)}
-                      className="h-7 text-xs"
-                    />
-                    <Input
-                      placeholder="URL (https://... или /docs/...)"
-                      value={fileUrl}
-                      onChange={(e) => setFileUrl(e.target.value)}
-                      className="h-7 text-xs"
-                    />
-                    <Button type="button" size="sm" className="h-7 text-xs w-full" onClick={handleAddResource}>
-                      Запази прикачения файл
-                    </Button>
-                  </div>
-                )}
-
-                {resources.length > 0 ? (
-                  <div className="space-y-1.5">
-                    {resources.map((r) => (
-                      <div key={r.id} className="p-2 rounded-lg bg-background border text-xs space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold truncate">{r.name}</span>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted font-mono">
-                              {r.resource_type}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteResource(r.id)}
-                              className="text-muted-foreground hover:text-destructive"
-                              title="Изтрий ресурс"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </button>
-                          </div>
-                        </div>
-                        {r.files.map((f) => (
-                          <a
-                            key={f.id}
-                            href={f.file_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="flex items-center justify-between text-[11px] text-primary hover:underline"
-                          >
-                            <span className="truncate">{f.file_name}</span>
-                            <span className="font-mono text-muted-foreground ml-2 shrink-0">
-                              {f.file_size_kb} KB
-                            </span>
-                          </a>
-                        ))}
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-[11px] text-muted-foreground">Няма прикачени ресурси.</p>
-                )}
-              </div>
+              {/* Resources & Files (Supabase Storage + Drag & Drop + Resizable Media) */}
+              <TaskResourcesSection
+                taskId={task.id}
+                resources={resources}
+                canEdit={canEditThisTask}
+                isUploadingExternal={isUploadingResource}
+                onResourcesChange={setResources}
+                onUploadFiles={handleUploadResourceFiles}
+                onRefresh={onRefresh}
+                onError={setError}
+              />
             </div>
           )}
 
           <DialogFooter className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t">
-            {isExisting && task ? (
+            {isExisting && task && canEditTasks ? (
               <div className="flex items-center gap-2">
                 <Button
                   type="button"
@@ -957,17 +1119,19 @@ export function TaskModal({
                   <Archive className="h-3.5 w-3.5" />
                   Архивирай
                 </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="text-destructive border-destructive/40 hover:bg-destructive/10 text-xs gap-1"
-                  onClick={() => handleArchiveOrDelete(true)}
-                  disabled={isSubmitting}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Изтрий
-                </Button>
+                {canHardDelete && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="text-destructive border-destructive/40 hover:bg-destructive/10 text-xs gap-1"
+                    onClick={() => handleArchiveOrDelete(true)}
+                    disabled={isSubmitting}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Изтрий
+                  </Button>
+                )}
               </div>
             ) : (
               <div />
@@ -975,19 +1139,22 @@ export function TaskModal({
 
             <div className="flex items-center gap-2">
               <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={isSubmitting}>
-                Отказ
+                {canEditThisTask ? "Отказ" : "Затвори"}
               </Button>
-              <Button type="submit" size="sm" disabled={isSubmitting}>
-                {isSubmitting && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
-                {isExisting
-                  ? "Запази промените"
-                  : implicitParentTaskId
-                  ? "Създай подзадача"
-                  : "Създай задача"}
-              </Button>
+              {canEditThisTask && (
+                <Button type="submit" size="sm" disabled={isSubmitting}>
+                  {isSubmitting && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+                  {isExisting
+                    ? "Запази промените"
+                    : implicitParentTaskId
+                    ? "Създай подзадача"
+                    : "Създай задача"}
+                </Button>
+              )}
             </div>
           </DialogFooter>
         </form>
+        </div>
       </DialogContent>
     </Dialog>
   );

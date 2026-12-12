@@ -154,41 +154,36 @@ ORDER BY ${orderBy}`.trim();
     }
 
     // ========================================================================
-    // СПРАВКА 4: Статистика и натоварване по проекти (GROUP BY + HAVING)
-    // Изискване (d): употреба на GROUP BY с агрегатни функции
+    // СПРАВКА 3: Статистика и натоварване по проекти (чрез fn_project_workload_report — JOIN + GROUP BY)
+    // Изискване (d) + Изискване 3.3 (съхранена процедура/функция с JOIN + GROUP BY)
     // ========================================================================
     case "project-summary-groupby": {
       const includeArchived = searchParams.get("includeArchived") === "true";
       const minTasks = parseIntOrNull(searchParams.get("minTasks")) ?? 0;
 
       const sortColumns: Record<string, string> = {
-        total_tasks: `total_tasks ${dir}`,
-        completed_tasks: `completed_tasks ${dir}`,
-        active_members: `active_members ${dir}`,
-        project_name: `p.name ${dir}`,
-        start_date: `p.start_date ${dir}`,
+        total_tasks: `r.total_tasks ${dir}`,
+        completed_tasks: `r.completed_tasks ${dir}`,
+        active_members: `r.assigned_members ${dir}`,
+        project_name: `r.project_name ${dir}`,
+        start_date: `r.project_start_date ${dir}`,
       };
-      const orderBy = sortColumns[sortBy] || `total_tasks DESC, p.name ASC`;
+      const orderBy = sortColumns[sortBy] || `r.total_tasks DESC, r.project_name ASC`;
 
       const sql = `
 SELECT
-  p.id AS project_id,
-  p.name AS project_name,
-  p.start_date::TEXT AS start_date,
-  p.is_archived AS is_archived,
-  COUNT(DISTINCT t.id)::INTEGER AS total_tasks,
-  COUNT(DISTINCT CASE WHEN s.is_done = TRUE THEN t.id END)::INTEGER AS completed_tasks,
-  COUNT(DISTINCT CASE WHEN t.parent_task_id IS NOT NULL THEN t.id END)::INTEGER AS subtasks_count,
-  COUNT(DISTINCT ta.user_id)::INTEGER AS active_members,
-  COUNT(DISTINCT r.id)::INTEGER AS resources_count
-FROM projects p
-LEFT JOIN tasks t             ON t.project_id = p.id AND ($1::BOOLEAN = TRUE OR t.is_archived = FALSE)
-LEFT JOIN statuses s          ON s.id = t.status_id
-LEFT JOIN task_assignments ta ON ta.task_id = t.id
-LEFT JOIN resources r         ON r.task_id = t.id
-WHERE ($1::BOOLEAN = TRUE OR p.is_archived = FALSE)
-GROUP BY p.id, p.name, p.start_date, p.is_archived
-HAVING COUNT(DISTINCT t.id) >= $2::INTEGER
+  r.project_id AS project_id,
+  r.project_name AS project_name,
+  r.project_start_date::TEXT AS start_date,
+  r.project_is_archived AS is_archived,
+  r.total_tasks AS total_tasks,
+  r.completed_tasks AS completed_tasks,
+  r.overdue_tasks AS overdue_tasks,
+  r.subtasks_count AS subtasks_count,
+  r.assigned_members AS active_members,
+  r.resources_count AS resources_count
+FROM fn_project_workload_report($1::BOOLEAN) r
+WHERE r.total_tasks >= $2::INTEGER
 ORDER BY ${orderBy}`.trim();
 
       const params = [includeArchived, minTasks];
@@ -196,7 +191,7 @@ ORDER BY ${orderBy}`.trim();
       return {
         reportId,
         title: "3. Статистика по проекти (GROUP BY)",
-        requirement: "Изискване (d): GROUP BY с агрегатни функции COUNT и HAVING филтър",
+        requirement: "Изискване (d) + Процедура 3: fn_project_workload_report (JOIN + GROUP BY)",
         sql,
         params,
         rowCount: res.rowCount ?? res.rows.length,
@@ -209,7 +204,7 @@ ORDER BY ${orderBy}`.trim();
     // Изисквания (d) + (a)
     // ========================================================================
     case "user-workload-groupby": {
-      const role =
+      const roleCode =
         searchParams.get("role") && searchParams.get("role") !== "all"
           ? searchParams.get("role")
           : null;
@@ -219,33 +214,38 @@ ORDER BY ${orderBy}`.trim();
       const sortColumns: Record<string, string> = {
         assigned_tasks_count: `assigned_tasks_count ${dir}`,
         completed_tasks_count: `completed_tasks_count ${dir}`,
-        full_name: `u.full_name ${dir}`,
-        role: `u.role ${dir}`,
+        full_name: `full_name ${dir}`,
+        role: `rl.name ${dir}`,
       };
-      const orderBy = sortColumns[sortBy] || `assigned_tasks_count DESC, u.full_name ASC`;
+      const orderBy = sortColumns[sortBy] || `assigned_tasks_count DESC, full_name ASC`;
 
       const sql = `
 SELECT
   u.id AS user_id,
-  u.full_name AS full_name,
+  (u.first_name || ' ' || u.last_name) AS full_name,
   u.email AS email,
-  u.role AS role,
+  u.phone AS phone,
+  rl.name AS role,
+  COALESCE(STRING_AGG(DISTINCT sk.name, ', '), '—') AS skills,
   u.is_active AS is_active,
   COUNT(DISTINCT ta.task_id)::INTEGER AS assigned_tasks_count,
   COUNT(DISTINCT CASE WHEN s.is_done = TRUE THEN ta.task_id END)::INTEGER AS completed_tasks_count,
   COUNT(DISTINCT CASE WHEN ta.assignment_role = 'owner' THEN ta.task_id END)::INTEGER AS owner_tasks_count,
   MIN(CASE WHEN COALESCE(s.is_done, FALSE) = FALSE THEN t.due_date END)::TEXT AS next_due_date
 FROM users u
-LEFT JOIN task_assignments ta ON ta.user_id = u.id
-LEFT JOIN tasks t             ON t.id = ta.task_id AND t.is_archived = FALSE
-LEFT JOIN statuses s          ON s.id = t.status_id
-WHERE ($1::VARCHAR IS NULL OR u.role = $1)
+INNER JOIN roles rl           ON rl.id = u.role_id
+LEFT  JOIN user_skills us     ON us.user_id = u.id
+LEFT  JOIN skills sk          ON sk.id = us.skill_id
+LEFT  JOIN task_assignments ta ON ta.user_id = u.id
+LEFT  JOIN tasks t             ON t.id = ta.task_id AND t.is_archived = FALSE
+LEFT  JOIN statuses s          ON s.id = t.status_id
+WHERE ($1::VARCHAR IS NULL OR rl.code = $1)
   AND ($3::BOOLEAN = FALSE OR u.is_active = TRUE)
-GROUP BY u.id, u.full_name, u.email, u.role, u.is_active
+GROUP BY u.id, u.first_name, u.last_name, u.email, u.phone, rl.name, u.is_active
 HAVING COUNT(DISTINCT ta.task_id) >= $2::INTEGER
 ORDER BY ${orderBy}`.trim();
 
-      const params = [role, minTasks, onlyActive];
+      const params = [roleCode, minTasks, onlyActive];
       const res = await sqlQuery(sql, params);
       return {
         reportId,
@@ -282,7 +282,7 @@ SELECT
   s.name AS status_name,
   t.due_date::TEXT AS due_date,
   (t.due_date - CURRENT_DATE)::INTEGER AS days_remaining,
-  COALESCE(STRING_AGG(DISTINCT u.full_name, ', '), 'Няма отговорник') AS assignees
+  COALESCE(STRING_AGG(DISTINCT (u.first_name || ' ' || u.last_name), ', '), 'Няма отговорник') AS assignees
 FROM tasks t
 INNER JOIN projects p          ON p.id = t.project_id
 INNER JOIN statuses s          ON s.id = t.status_id

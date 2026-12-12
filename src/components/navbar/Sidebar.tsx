@@ -11,10 +11,10 @@ import {
   Pencil,
   Trash2,
   BarChart3,
-  Cpu,
   Table2,
   PanelLeftClose,
   PanelLeftOpen,
+  LogOut,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -35,9 +35,11 @@ import {
 import { User, Project } from "@/types/database.types";
 import { getInitials } from "@/lib/utils";
 
-export type AppSection = "board" | "reports" | "procedures" | "admin";
+export type AppSection = "board" | "reports" | "admin";
 
 interface SidebarProps {
+  currentUser: User;
+  onLogout: () => void;
   connected: boolean;
   dbName?: string;
   pgVersion?: string;
@@ -51,9 +53,14 @@ interface SidebarProps {
   onDeleteProject: (project: Project) => void;
   currentSection: AppSection;
   onSectionChange: (section: AppSection) => void;
+  canManageProjects: boolean;
+  canAccessAdmin: boolean;
+  onSelectUser: (userId: number) => void;
 }
 
 export function Sidebar({
+  currentUser,
+  onLogout,
   connected,
   dbName,
   pgVersion,
@@ -67,6 +74,9 @@ export function Sidebar({
   onDeleteProject,
   currentSection,
   onSectionChange,
+  canManageProjects,
+  canAccessAdmin,
+  onSelectUser,
 }: SidebarProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [isDbModalOpen, setIsDbModalOpen] = useState(false);
@@ -95,12 +105,14 @@ psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql`;
     iconColor: string;
     badge?: string;
     badgeClass?: string;
+    visible: boolean;
   }[] = [
     {
       id: "board",
       label: "Табло (Kanban)",
       icon: FolderKanban,
       iconColor: "text-primary",
+      visible: true,
     },
     {
       id: "reports",
@@ -108,21 +120,15 @@ psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql`;
       icon: BarChart3,
       iconColor: "text-emerald-500",
       badge: "9",
-      badgeClass: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
-    },
-    {
-      id: "procedures",
-      label: "Процедури",
-      icon: Cpu,
-      iconColor: "text-violet-500",
-      badge: "5",
-      badgeClass: "bg-violet-500/15 text-violet-600 dark:text-violet-400",
+      badgeClass: "bg-emerald-500/15 text-emerald-600",
+      visible: true,
     },
     {
       id: "admin",
       label: "Управление",
       icon: Table2,
       iconColor: "text-amber-500",
+      visible: canAccessAdmin,
     },
   ];
 
@@ -201,13 +207,15 @@ psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql`;
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                   Проект
                 </span>
-                <button
-                  type="button"
-                  onClick={onNewProject}
-                  className="inline-flex items-center gap-0.5 text-[11px] font-medium text-primary hover:underline cursor-pointer"
-                >
-                  <Plus className="h-3 w-3" /> Нов
-                </button>
+                {canManageProjects && (
+                  <button
+                    type="button"
+                    onClick={onNewProject}
+                    className="inline-flex items-center gap-0.5 text-[11px] font-medium text-primary hover:underline cursor-pointer"
+                  >
+                    <Plus className="h-3 w-3" /> Нов
+                  </button>
+                )}
               </div>
 
               <Select value={selectedProjectId} onValueChange={onProjectChange}>
@@ -230,7 +238,7 @@ psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql`;
                 </SelectContent>
               </Select>
 
-              {currentProject && (
+              {currentProject && canManageProjects && (
                 <div className="flex items-center gap-1.5 pt-0.5">
                   <Button
                     type="button"
@@ -264,59 +272,110 @@ psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql`;
               Навигация
             </div>
           )}
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = currentSection === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onSectionChange(item.id)}
-                title={collapsed ? item.label : undefined}
-                className={`w-full flex items-center rounded-xl transition-all cursor-pointer ${
-                  collapsed ? "justify-center h-10 px-0" : "justify-between px-3 py-2.5"
-                } ${
-                  active
-                    ? "bg-primary/10 text-foreground font-semibold border border-primary/25 shadow-2xs"
-                    : "text-muted-foreground hover:bg-muted/60 hover:text-foreground border border-transparent"
-                }`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Icon className={`h-4 w-4 shrink-0 ${item.iconColor}`} />
-                  {!collapsed && <span className="text-xs truncate">{item.label}</span>}
-                </div>
-                {!collapsed && item.badge && (
-                  <span
-                    className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-semibold ${item.badgeClass}`}
-                  >
-                    {item.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+          {navItems
+            .filter((item) => item.visible)
+            .map((item) => {
+              const Icon = item.icon;
+              const active = currentSection === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onSectionChange(item.id)}
+                  title={collapsed ? item.label : undefined}
+                  className={`w-full flex items-center rounded-xl transition-all cursor-pointer ${
+                    collapsed ? "justify-center h-10 px-0" : "justify-between px-3 py-2.5"
+                  } ${
+                    active
+                      ? "bg-primary/10 text-foreground font-semibold border border-primary/25 shadow-2xs"
+                      : "text-muted-foreground hover:bg-muted/60 hover:text-foreground border border-transparent"
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Icon className={`h-4 w-4 shrink-0 ${item.iconColor}`} />
+                    {!collapsed && <span className="text-xs truncate">{item.label}</span>}
+                  </div>
+                  {!collapsed && item.badge && (
+                    <span
+                      className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-semibold ${item.badgeClass}`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
         </nav>
 
-        {/* Bottom Footer: DB Status, Team Avatars, Theme Toggle */}
+        {/* Bottom Footer: Current User Profile, Logout, Team Avatars & DB Status */}
         <div className="border-t border-border/70 p-2.5 space-y-2">
+          {/* Logged-in User */}
+          <div
+            className={`flex items-center rounded-xl border border-border/70 bg-muted/30 p-2 ${
+              collapsed ? "flex-col gap-2" : "justify-between gap-2"
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => onSelectUser(currentUser.id)}
+              className="flex items-center gap-2 min-w-0 flex-1 text-left rounded-lg hover:bg-muted/60 p-0.5 -m-0.5 transition-colors cursor-pointer"
+              title="Отвори профила си"
+            >
+              <Avatar
+                className="h-7 w-7 shrink-0 ring-1 ring-border"
+                title={`${currentUser.full_name} (${currentUser.role_name})`}
+              >
+                {currentUser.avatar_url && <AvatarImage src={currentUser.avatar_url} />}
+                <AvatarFallback className="text-[10px] font-semibold bg-primary/15 text-primary">
+                  {getInitials(currentUser.full_name)}
+                </AvatarFallback>
+              </Avatar>
+              {!collapsed && (
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-foreground truncate">
+                    {currentUser.full_name}
+                  </div>
+                  <div className="text-[10px] font-medium text-primary truncate">
+                    {currentUser.role_name}
+                  </div>
+                </div>
+              )}
+            </button>
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 text-muted-foreground hover:text-destructive shrink-0"
+              onClick={onLogout}
+              title="Изход от акаунта"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+
           {/* Team Avatars (expanded only) */}
           {!collapsed && users.length > 0 && (
-            <div className="flex items-center justify-between px-1.5 py-1">
+            <div className="flex items-center justify-between px-1.5 py-0.5">
               <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                 Екип ({users.length})
               </span>
               <div className="flex items-center -space-x-1.5">
-                {users.slice(0, 4).map((user) => (
-                  <Avatar
+                {users.slice(0, 6).map((user) => (
+                  <button
                     key={user.id}
-                    className="h-6 w-6 ring-2 ring-card"
-                    title={`${user.full_name} (${user.role})`}
+                    type="button"
+                    onClick={() => onSelectUser(user.id)}
+                    className="rounded-full focus:outline-none focus:ring-2 focus:ring-primary/50 hover:scale-110 hover:z-10 transition-transform cursor-pointer"
+                    title={`${user.full_name} (${user.role_name}) — кликни за профил`}
                   >
-                    {user.avatar_url && <AvatarImage src={user.avatar_url} />}
-                    <AvatarFallback className="text-[9px] font-semibold bg-slate-200 text-slate-700">
-                      {getInitials(user.full_name)}
-                    </AvatarFallback>
-                  </Avatar>
+                    <Avatar className="h-6 w-6 ring-2 ring-card">
+                      {user.avatar_url && <AvatarImage src={user.avatar_url} />}
+                      <AvatarFallback className="text-[9px] font-semibold bg-slate-200 text-slate-700">
+                        {getInitials(user.full_name)}
+                      </AvatarFallback>
+                    </Avatar>
+                  </button>
                 ))}
               </div>
             </div>
@@ -368,7 +427,7 @@ psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql`;
               PostgreSQL Конфигурация (Чист SQL без ORM)
             </DialogTitle>
             <DialogDescription>
-              Директна връзка към PostgreSQL чрез драйвера <code>pg</code>, параметризирани SQL заявки и 5 съхранени процедури.
+              Директна връзка към PostgreSQL чрез драйвера <code>pg</code>, параметризирани SQL заявки и съхранени процедури.
             </DialogDescription>
           </DialogHeader>
 
@@ -379,8 +438,8 @@ psql -U postgres -d taskmaster_uni -f database/03_stored_procedures.sql`;
                 <span
                   className={`font-semibold px-2 py-0.5 rounded text-[11px] ${
                     connected
-                      ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400"
-                      : "bg-red-500/20 text-red-600 dark:text-red-400"
+                      ? "bg-emerald-500/20 text-emerald-700"
+                      : "bg-red-500/20 text-red-700"
                   }`}
                 >
                   {connected
