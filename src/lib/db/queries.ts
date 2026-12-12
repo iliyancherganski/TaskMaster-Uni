@@ -685,6 +685,74 @@ export async function deleteUser(id: number): Promise<void> {
 }
 
 // ============================================================================
+// 4a. CRUD за таблица ROLES (само за Administrator)
+// ============================================================================
+export async function listRoles(): Promise<Role[]> {
+  const res = await sqlQuery<Role>(
+    `SELECT id, code, name, description, created_at::TEXT AS created_at
+       FROM roles
+      ORDER BY id ASC`
+  );
+  return res.rows;
+}
+
+export async function createRole(data: {
+  code: string;
+  name: string;
+  description?: string | null;
+}): Promise<Role> {
+  const cleanCode = data.code.trim().toLowerCase().replace(/\s+/g, "_");
+  const res = await sqlQuery<Role>(
+    `INSERT INTO roles (code, name, description)
+     VALUES ($1, $2, $3)
+     RETURNING id, code, name, description, created_at::TEXT AS created_at`,
+    [cleanCode, data.name.trim(), data.description?.trim() || null]
+  );
+  return res.rows[0];
+}
+
+export async function updateRole(
+  id: number,
+  data: { code?: string; name?: string; description?: string | null }
+): Promise<Role> {
+  const existing = await sqlQuery<{ code: string }>(`SELECT code FROM roles WHERE id = $1`, [id]);
+  if (!existing.rows[0]) throw new Error(`Роля с ID=${id} не е намерена.`);
+  if (existing.rows[0].code === "admin" && data.code && data.code.trim().toLowerCase() !== "admin") {
+    throw new Error("Кодът на системната роля 'admin' не може да бъде променян.");
+  }
+
+  const cleanCode =
+    data.code !== undefined ? data.code.trim().toLowerCase().replace(/\s+/g, "_") : null;
+
+  const res = await sqlQuery<Role>(
+    `UPDATE roles
+        SET code        = COALESCE($2, code),
+            name        = COALESCE($3, name),
+            description = CASE WHEN $4::BOOLEAN THEN $5 ELSE description END
+      WHERE id = $1
+     RETURNING id, code, name, description, created_at::TEXT AS created_at`,
+    [
+      id,
+      cleanCode,
+      data.name !== undefined ? data.name.trim() : null,
+      data.description !== undefined,
+      data.description?.trim() || null,
+    ]
+  );
+  return res.rows[0];
+}
+
+export async function deleteRole(id: number): Promise<void> {
+  const existing = await sqlQuery<{ code: string }>(`SELECT code FROM roles WHERE id = $1`, [id]);
+  if (!existing.rows[0]) throw new Error(`Роля с ID=${id} не е намерена.`);
+  if (existing.rows[0].code === "admin") {
+    throw new Error("Системната роля 'admin' не може да бъде изтрита.");
+  }
+  const res = await sqlQuery(`DELETE FROM roles WHERE id = $1 RETURNING id`, [id]);
+  if (res.rowCount === 0) throw new Error(`Роля с ID=${id} не е намерена.`);
+}
+
+// ============================================================================
 // 4b. CRUD за таблица SKILLS
 // ============================================================================
 export async function listSkills(): Promise<Skill[]> {

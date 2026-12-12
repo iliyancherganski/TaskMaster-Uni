@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/select";
 import {
   Users as UsersIcon,
+  Shield,
   Tag as TagIcon,
   Sparkles,
   ArchiveRestore,
@@ -56,7 +57,7 @@ export function AdminCrudView({
   onRefresh,
   onSelectUser,
 }: AdminCrudViewProps) {
-  const [subTab, setSubTab] = useState<"users" | "skills" | "tags" | "archived">(
+  const [subTab, setSubTab] = useState<"users" | "roles" | "skills" | "tags" | "archived">(
     canManageUsers ? "users" : "skills"
   );
   const [error, setError] = useState<string | null>(null);
@@ -81,6 +82,15 @@ export function AdminCrudView({
   const [editUserRoleId, setEditUserRoleId] = useState("");
   const [editUserActive, setEditUserActive] = useState(true);
   const [editUserSkillIds, setEditUserSkillIds] = useState<number[]>([]);
+
+  // Roles CRUD state (Administrator only)
+  const [newRoleCode, setNewRoleCode] = useState("");
+  const [newRoleName, setNewRoleName] = useState("");
+  const [newRoleDesc, setNewRoleDesc] = useState("");
+  const [editingRoleId, setEditingRoleId] = useState<number | null>(null);
+  const [editRoleCode, setEditRoleCode] = useState("");
+  const [editRoleName, setEditRoleName] = useState("");
+  const [editRoleDesc, setEditRoleDesc] = useState("");
 
   // Skills CRUD state
   const [newSkillName, setNewSkillName] = useState("");
@@ -109,8 +119,9 @@ export function AdminCrudView({
   const toggleId = (list: number[], id: number) =>
     list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
 
-  const tabs: { id: "users" | "skills" | "tags" | "archived"; label: string; icon: React.ComponentType<{ className?: string }>; visible: boolean }[] = [
+  const tabs: { id: "users" | "roles" | "skills" | "tags" | "archived"; label: string; icon: React.ComponentType<{ className?: string }>; visible: boolean }[] = [
     { id: "users", label: `Потребители (${users.length})`, icon: UsersIcon, visible: canManageUsers },
+    { id: "roles", label: `Роли (${roles.length})`, icon: Shield, visible: canManageUsers },
     { id: "skills", label: `Умения (${skills.length})`, icon: Sparkles, visible: true },
     { id: "tags", label: `Тагове (${tags.length})`, icon: TagIcon, visible: true },
     { id: "archived", label: `Архивирани задачи (${archivedTasks.length})`, icon: ArchiveRestore, visible: true },
@@ -639,6 +650,183 @@ export function AdminCrudView({
                     </td>
                   </tr>
                 ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 1b: ROLES (Administrator only) */}
+      {subTab === "roles" && canManageUsers && (
+        <div className="space-y-4">
+          <div className="rounded-2xl border bg-card p-4 space-y-3">
+            <h3 className="text-sm font-bold">Добави роля</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+              <Input
+                placeholder="Код (напр. designer) *"
+                value={newRoleCode}
+                onChange={(e) => setNewRoleCode(e.target.value)}
+                className="h-8 text-xs font-mono"
+              />
+              <Input
+                placeholder="Име (напр. UI/UX Designer) *"
+                value={newRoleName}
+                onChange={(e) => setNewRoleName(e.target.value)}
+                className="h-8 text-xs"
+              />
+              <Input
+                placeholder="Описание (по избор)..."
+                value={newRoleDesc}
+                onChange={(e) => setNewRoleDesc(e.target.value)}
+                className="h-8 text-xs"
+              />
+              <Button
+                size="sm"
+                className="h-8 text-xs gap-1"
+                onClick={() =>
+                  runAction(async () => {
+                    await api.createRole({
+                      code: newRoleCode,
+                      name: newRoleName,
+                      description: newRoleDesc || null,
+                    });
+                    setNewRoleCode("");
+                    setNewRoleName("");
+                    setNewRoleDesc("");
+                  })
+                }
+              >
+                <Plus className="h-3.5 w-3.5" /> Добави роля
+              </Button>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border bg-card overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-muted/50 border-b text-[11px] uppercase text-muted-foreground">
+                <tr>
+                  <th className="px-3.5 py-2.5">ID</th>
+                  <th className="px-3.5 py-2.5">Код</th>
+                  <th className="px-3.5 py-2.5">Име</th>
+                  <th className="px-3.5 py-2.5">Описание</th>
+                  <th className="px-3.5 py-2.5 text-right">Действия</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {roles.map((r) => {
+                  const isEditing = editingRoleId === r.id;
+                  const isAdminRole = r.code === "admin";
+                  return (
+                    <tr key={r.id} className="hover:bg-muted/20">
+                      <td className="px-3.5 py-2 font-mono text-muted-foreground">#{r.id}</td>
+                      <td className="px-3.5 py-2 font-mono">
+                        {isEditing ? (
+                          <Input
+                            value={editRoleCode}
+                            disabled={isAdminRole}
+                            onChange={(e) => setEditRoleCode(e.target.value)}
+                            className="h-7 text-xs font-mono w-32"
+                          />
+                        ) : (
+                          <span className="px-2 py-0.5 rounded bg-muted font-semibold text-[11px]">
+                            {r.code}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3.5 py-2 font-medium">
+                        {isEditing ? (
+                          <Input
+                            value={editRoleName}
+                            onChange={(e) => setEditRoleName(e.target.value)}
+                            className="h-7 text-xs w-44"
+                          />
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-primary/10 text-primary font-semibold text-[11px]">
+                            {r.name}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3.5 py-2 text-muted-foreground">
+                        {isEditing ? (
+                          <Input
+                            value={editRoleDesc}
+                            onChange={(e) => setEditRoleDesc(e.target.value)}
+                            className="h-7 text-xs"
+                          />
+                        ) : (
+                          r.description || "—"
+                        )}
+                      </td>
+                      <td className="px-3.5 py-2 text-right space-x-1 whitespace-nowrap">
+                        {isEditing ? (
+                          <>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-7 w-7 text-emerald-600"
+                              onClick={() =>
+                                runAction(async () => {
+                                  await api.updateRole(r.id, {
+                                    code: isAdminRole ? undefined : editRoleCode,
+                                    name: editRoleName,
+                                    description: editRoleDesc || null,
+                                  });
+                                  setEditingRoleId(null);
+                                })
+                              }
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-7 w-7"
+                              onClick={() => setEditingRoleId(null)}
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </Button>
+                          </>
+                        ) : (
+                          <>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-7 w-7"
+                              onClick={() => {
+                                setEditingRoleId(r.id);
+                                setEditRoleCode(r.code);
+                                setEditRoleName(r.name);
+                                setEditRoleDesc(r.description || "");
+                              }}
+                              title="Редакция"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </Button>
+                            {!isAdminRole && (
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="h-7 w-7 text-destructive"
+                                onClick={() => {
+                                  if (
+                                    confirm(
+                                      `Изтриване на роля „${r.name}“? (Невъзможно, ако има потребители с тази роля.)`
+                                    )
+                                  ) {
+                                    runAction(() => api.deleteRole(r.id).then(() => {}));
+                                  }
+                                }}
+                                title="Изтриване"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

@@ -9,6 +9,7 @@ import {
   ReportResponse,
   ResourceType,
   ResourceWithFiles,
+  Role,
   Skill,
   Status,
   Tag,
@@ -147,6 +148,13 @@ export const api = {
       earliest_due: string | null;
     }>(`/api/users/${id}/metrics${qs}`);
   },
+
+  // Roles CRUD (Administrator only)
+  createRole: (body: { code: string; name: string; description?: string | null }) =>
+    apiFetch<Role>("/api/roles", { method: "POST", body: JSON.stringify(body) }),
+  updateRole: (id: number, body: { code?: string; name?: string; description?: string | null }) =>
+    apiFetch<Role>(`/api/roles/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteRole: (id: number) => apiFetch<{ deleted: boolean }>(`/api/roles/${id}`, { method: "DELETE" }),
 
   // Skills CRUD
   createSkill: (body: { name: string; color: string }) =>
