@@ -22,7 +22,6 @@ import {
 } from "@/components/ui/select";
 import {
   BarChart3,
-  Code2,
   Loader2,
   Play,
   ArrowUpDown,
@@ -120,7 +119,6 @@ interface ReportsViewProps {
 interface ReportDef {
   id: string;
   shortTitle: string;
-  badge: string;
   sortOptions: { value: string; label: string }[];
   defaultSort: string;
   defaultDir: "ASC" | "DESC";
@@ -130,7 +128,6 @@ const REPORTS: ReportDef[] = [
   {
     id: "range-dates",
     shortTitle: "1. Диапазон от дати",
-    badge: "Изискване (c)",
     sortOptions: [
       { value: "due_date", label: "Краен срок" },
       { value: "created_at", label: "Дата на създаване" },
@@ -143,7 +140,6 @@ const REPORTS: ReportDef[] = [
   {
     id: "above-average-subquery",
     shortTitle: "2. Участници над средното",
-    badge: "Изискване (b) Subquery",
     sortOptions: [
       { value: "assignee_count", label: "Брой участници" },
       { value: "subtask_count", label: "Брой подзадачи" },
@@ -156,7 +152,6 @@ const REPORTS: ReportDef[] = [
   {
     id: "project-summary-groupby",
     shortTitle: "3. Статистика по проекти",
-    badge: "Изискване (d) GROUP BY",
     sortOptions: [
       { value: "total_tasks", label: "Брой задачи" },
       { value: "completed_tasks", label: "Завършени задачи" },
@@ -170,7 +165,6 @@ const REPORTS: ReportDef[] = [
   {
     id: "user-workload-groupby",
     shortTitle: "4. Натовареност по потребители",
-    badge: "Изискване (d) + (a)",
     sortOptions: [
       { value: "assigned_tasks_count", label: "Брой задачи" },
       { value: "completed_tasks_count", label: "Завършени" },
@@ -183,7 +177,6 @@ const REPORTS: ReportDef[] = [
   {
     id: "deadlines-and-unassigned",
     shortTitle: "5. Срокове и неразпределени",
-    badge: "Изискване (b) + (c)",
     sortOptions: [
       { value: "due_date", label: "Краен срок" },
       { value: "title", label: "Заглавие" },
@@ -195,7 +188,6 @@ const REPORTS: ReportDef[] = [
   {
     id: "tags-analytics",
     shortTitle: "6. Аналитика по тагове",
-    badge: "Изискване (d) GROUP BY",
     sortOptions: [
       { value: "usage_count", label: "Брой задачи" },
       { value: "projects_count", label: "Брой проекти" },
@@ -207,7 +199,6 @@ const REPORTS: ReportDef[] = [
   {
     id: "files-resources-register",
     shortTitle: "7. Регистър ресурси и файлове",
-    badge: "Изискване (a) + (c)",
     sortOptions: [
       { value: "file_size_kb", label: "Размер (KB)" },
       { value: "file_name", label: "Име на файл" },
@@ -220,7 +211,6 @@ const REPORTS: ReportDef[] = [
   {
     id: "subtasks-hierarchy",
     shortTitle: "8. Родител → Подзадачи",
-    badge: "Бонус Self-JOIN",
     sortOptions: [
       { value: "parent_title", label: "Родителска задача" },
       { value: "subtask_title", label: "Подзадача" },
@@ -232,7 +222,6 @@ const REPORTS: ReportDef[] = [
   {
     id: "tags-budget-groupby",
     shortTitle: "9. Бюджет по тагове",
-    badge: "GROUP BY + SUM",
     sortOptions: [
       { value: "total_budget_eur", label: "Общ бюджет (€)" },
       { value: "avg_budget_eur", label: "Среден бюджет (€)" },
@@ -248,7 +237,6 @@ export function ReportsView({ projects, statuses, roles, users, tags, onOpenTask
   const [activeId, setActiveId] = useState<string>(REPORTS[0].id);
   const [sortBy, setSortBy] = useState<string>(REPORTS[0].defaultSort);
   const [sortDir, setSortDir] = useState<"ASC" | "DESC">(REPORTS[0].defaultDir);
-  const [showSql, setShowSql] = useState<boolean>(false);
 
   const [keyword, setKeyword] = useState("");
   const [projectId, setProjectId] = useState("all");
@@ -615,23 +603,13 @@ export function ReportsView({ projects, statuses, roles, users, tags, onOpenTask
             <div className="flex items-center gap-2">
               <Button
                 type="button"
-                variant="outline"
-                size="sm"
-                className="h-8 text-xs gap-1.5"
-                onClick={() => setShowSql((s) => !s)}
-              >
-                <Code2 className="h-3.5 w-3.5" />
-                {showSql ? "Скрий SQL" : "Покажи SQL"}
-              </Button>
-              <Button
-                type="button"
                 size="sm"
                 className="h-8 text-xs gap-1.5"
                 onClick={executeReport}
                 disabled={loading}
               >
                 {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
-                Изпълни заявката
+                Изпълни справката
               </Button>
             </div>
           </div>
@@ -644,7 +622,7 @@ export function ReportsView({ projects, statuses, roles, users, tags, onOpenTask
                 <Input
                   value={keyword}
                   onChange={(e) => setKeyword(e.target.value)}
-                  placeholder="Търсене (ILIKE)..."
+                  placeholder="Търсене..."
                   className="h-8 text-xs"
                 />
               </div>
@@ -741,7 +719,7 @@ export function ReportsView({ projects, statuses, roles, users, tags, onOpenTask
 
             {(activeId === "project-summary-groupby" || activeId === "user-workload-groupby") && (
               <div className="space-y-1">
-                <Label className="text-[11px]">Мин. задачи (HAVING)</Label>
+                <Label className="text-[11px]">Мин. задачи</Label>
                 <Input type="number" min={0} value={minTasks} onChange={(e) => setMinTasks(e.target.value)} className="h-8 text-xs" />
               </div>
             )}
@@ -777,7 +755,7 @@ export function ReportsView({ projects, statuses, roles, users, tags, onOpenTask
                 </div>
                 <label className="flex items-center gap-2 text-xs pt-5 cursor-pointer">
                   <input type="checkbox" checked={onlyUnassigned} onChange={(e) => setOnlyUnassigned(e.target.checked)} />
-                  <span>Само неразпределени (NOT EXISTS)</span>
+                  <span>Само неразпределени</span>
                 </label>
               </>
             )}
@@ -790,10 +768,10 @@ export function ReportsView({ projects, statuses, roles, users, tags, onOpenTask
                     <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">Всички типове</SelectItem>
-                      <SelectItem value="image">Снимки (image)</SelectItem>
-                      <SelectItem value="video">Видеа (video)</SelectItem>
-                      <SelectItem value="file">Файлове (file)</SelectItem>
-                      <SelectItem value="link">Линкове (link)</SelectItem>
+                      <SelectItem value="image">Снимки</SelectItem>
+                      <SelectItem value="video">Видеа</SelectItem>
+                      <SelectItem value="file">Файлове</SelectItem>
+                      <SelectItem value="link">Линкове</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -871,31 +849,16 @@ export function ReportsView({ projects, statuses, roles, users, tags, onOpenTask
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="h-8 px-2 text-[11px] font-mono gap-1"
+                  className="h-8 px-2 text-[11px] gap-1"
                   onClick={() => setSortDir((d) => (d === "ASC" ? "DESC" : "ASC"))}
                 >
                   <ArrowUpDown className="h-3 w-3" />
-                  {sortDir}
+                  {sortDir === "ASC" ? "Възх." : "Низх."}
                 </Button>
               </div>
             </div>
           </div>
         </div>
-
-        {showSql && result && (
-          <div className="rounded-xl border bg-slate-950 text-slate-100 p-3.5 space-y-2 text-xs">
-            <div className="flex items-center justify-between text-[11px] text-slate-400">
-              <span>Изпълнена SQL заявка:</span>
-              <span className="font-mono">Редове: {result.rowCount}</span>
-            </div>
-            <pre className="overflow-x-auto font-mono text-[11px] leading-relaxed text-emerald-300">
-              {result.sql}
-            </pre>
-            <div className="text-[11px] text-slate-400 font-mono">
-              Параметри: {JSON.stringify(result.params)}
-            </div>
-          </div>
-        )}
 
         {error && (
           <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-3.5 text-xs text-destructive flex items-center gap-2">
@@ -931,7 +894,7 @@ export function ReportsView({ projects, statuses, roles, users, tags, onOpenTask
               </table>
             ) : (
               <div className="py-12 text-center text-xs text-muted-foreground">
-                {loading ? "Изпълняване на SQL заявката..." : "Няма намерени записи по зададените критерии."}
+                {loading ? "Зареждане на справката..." : "Няма намерени записи по зададените критерии."}
               </div>
             )}
           </div>

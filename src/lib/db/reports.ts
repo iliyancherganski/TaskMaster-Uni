@@ -70,7 +70,7 @@ ORDER BY ${orderBy}`.trim();
       return {
         reportId,
         title: "1. Задачи в диапазон от крайни срокове",
-        requirement: "Изискване (c): Търсене в диапазон от данни (интервали по краен срок и дата на създаване)",
+        requirement: "",
         sql,
         params,
         rowCount: res.rowCount ?? res.rows.length,
@@ -144,8 +144,8 @@ ORDER BY ${orderBy}`.trim();
       const res = await sqlQuery(sql, params);
       return {
         reportId,
-        title: "2. Задачи с брой участници над средното (Вложена заявка)",
-        requirement: "Изискване (b): Вложена заявка (Subquery) за сравнение с AVG и корелирана в SELECT за подзадачи",
+        title: "2. Задачи с брой участници над средното",
+        requirement: "",
         sql,
         params,
         rowCount: res.rowCount ?? res.rows.length,
@@ -190,8 +190,8 @@ ORDER BY ${orderBy}`.trim();
       const res = await sqlQuery(sql, params);
       return {
         reportId,
-        title: "3. Статистика по проекти (GROUP BY)",
-        requirement: "Изискване (d) + Процедура 3: fn_project_workload_report (JOIN + GROUP BY)",
+        title: "3. Статистика по проекти",
+        requirement: "",
         sql,
         params,
         rowCount: res.rowCount ?? res.rows.length,
@@ -249,8 +249,8 @@ ORDER BY ${orderBy}`.trim();
       const res = await sqlQuery(sql, params);
       return {
         reportId,
-        title: "4. Натовареност на потребителите (GROUP BY)",
-        requirement: "Изисквания (d) и (a): GROUP BY върху users, task_assignments, tasks, statuses с HAVING",
+        title: "4. Натовареност на потребителите",
+        requirement: "",
         sql,
         params,
         rowCount: res.rowCount ?? res.rows.length,
@@ -304,7 +304,7 @@ ORDER BY ${orderBy}`.trim();
       return {
         reportId,
         title: "5. Просрочени, предстоящи и неразпределени задачи",
-        requirement: "Изисквания (b) и (c): Времеви прозорец от дати + вложена заявка NOT EXISTS",
+        requirement: "",
         sql,
         params,
         rowCount: res.rowCount ?? res.rows.length,
@@ -349,8 +349,8 @@ ORDER BY ${orderBy}`.trim();
       const res = await sqlQuery(sql, params);
       return {
         reportId,
-        title: "6. Разпределение и използваемост на таговете (GROUP BY)",
-        requirement: "Изисквания (d) и (a): GROUP BY върху tags, task_tags, tasks, statuses с COUNT",
+        title: "6. Разпределение и използваемост на таговете",
+        requirement: "",
         sql,
         params,
         rowCount: res.rowCount ?? res.rows.length,
@@ -409,7 +409,7 @@ ORDER BY ${orderBy}`.trim();
       return {
         reportId,
         title: "7. Регистър на прикачените ресурси и файлове",
-        requirement: "Изисквания (a) и (c): JOIN на 4 таблици (files, resources, tasks, projects) + диапазон по размер (KB)",
+        requirement: "",
         sql,
         params,
         rowCount: res.rowCount ?? res.rows.length,
@@ -454,8 +454,8 @@ ORDER BY ${orderBy}`.trim();
       const res = await sqlQuery(sql, params);
       return {
         reportId,
-        title: "8. Йерархия „Родителска задача → Подзадачи“ (Self-JOIN)",
-        requirement: "Бонус справка: Рекурсивна връзка чрез Self-JOIN върху tasks + projects + statuses",
+        title: "8. Йерархия „Родителска задача → Подзадачи“",
+        requirement: "",
         sql,
         params,
         rowCount: res.rowCount ?? res.rows.length,
@@ -508,7 +508,7 @@ ORDER BY ${orderBy}`.trim();
       return {
         reportId,
         title: "9. Общ бюджет на задачите по тагове (родителски задачи)",
-        requirement: "Изисквания (d) и (a): GROUP BY по тагове с SUM/AVG върху budget_eur само за родителски задачи",
+        requirement: "",
         sql,
         params,
         rowCount: res.rowCount ?? res.rows.length,
