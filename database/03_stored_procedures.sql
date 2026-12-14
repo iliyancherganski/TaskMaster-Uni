@@ -2,7 +2,6 @@
 -- TaskMaster-Uni — Файл 3: Съхранени процедури и функции (PostgreSQL PL/pgSQL)
 -- Изпълнява се след 01_schema.sql (и 02_seed_data.sql)
 -- ============================================================================
--- ВАЖНО: Никъде не се използва SELECT * — всички колони са изброени явно.
 --
 -- Съответствие с изискванията по заданието (минимум 5 различни процедури):
 --   [Процедура 1]  sp_upsert_task                 -> Изискване 3.1: INSERT / UPDATE с валидации на данните
@@ -111,7 +110,7 @@ BEGIN
     END IF;
 
     -- Валидация 6: Ако има родителска задача -> проверка за проект, цикъл и бюджет
-    -- Сумата на бюджетите на всички подзадачи (останалите + текущата) трябва да е СТРОГО < бюджета на родителя!
+    -- Сумата на бюджетите на всички подзадачи (останалите + текущата) трябва да е <= бюджета на родителя!
     IF p_parent_task_id IS NOT NULL THEN
         IF p_task_id IS NOT NULL AND p_parent_task_id = p_task_id THEN
             RAISE EXCEPTION 'Задачата не може да бъде родител сама на себе си.';
@@ -143,7 +142,7 @@ BEGIN
         END IF;
     END IF;
 
-    -- Валидация 7: При редакция на родителска задача -> новият й бюджет трябва да е > сумата на подзадачите й
+    -- Валидация 7: При редакция на родителска задача -> новият й бюджет трябва да е >= сумата на подзадачите й
     IF p_task_id IS NOT NULL THEN
         SELECT COUNT(st.id), COALESCE(SUM(st.budget_eur), 0.00)
           INTO v_own_subtasks_count, v_own_subtasks_sum
@@ -151,8 +150,8 @@ BEGIN
          WHERE st.parent_task_id = p_task_id
            AND st.is_archived = FALSE;
 
-        IF v_own_subtasks_count > 0 AND v_budget <= v_own_subtasks_sum THEN
-            RAISE EXCEPTION 'Бюджетът на родителската задача (€%) трябва да е строго по-голям от сумата на подзадачите й (€%).',
+        IF v_own_subtasks_count > 0 AND v_budget < v_own_subtasks_sum THEN
+            RAISE EXCEPTION 'Бюджетът на родителската задача (€%) трябва да е по-голям или равен на сумата на подзадачите й (€%).',
                 v_budget, v_own_subtasks_sum;
         END IF;
     END IF;
@@ -200,7 +199,7 @@ $$;
 -- ============================================================================
 -- ПРОЦЕДУРА 1b: Специализирана UPDATE процедура за бюджет на задача/подзадача
 -- Валидира, че сумата на останалите подзадачи + новият бюджет на текущата
--- подзадача е СТРОГО по-малка от бюджета на родителската задача.
+-- подзадача е по-малка или равна на бюджета на родителската задача.
 -- ============================================================================
 CREATE OR REPLACE PROCEDURE sp_update_task_budget(
     IN  p_task_id         INTEGER,
@@ -229,7 +228,7 @@ BEGIN
         RAISE EXCEPTION 'Задача с ID=% не съществува.', p_task_id;
     END IF;
 
-    -- Ако е подзадача: (сума на останалите подзадачи + новият бюджет) < бюджет на родителя
+    -- Ако е подзадача: (сума на останалите подзадачи + новият бюджет) <= бюджет на родителя
     IF v_parent_id IS NOT NULL THEN
         SELECT t.budget_eur
           INTO v_parent_budget
@@ -243,21 +242,21 @@ BEGIN
            AND st.is_archived = FALSE
            AND st.id <> p_task_id;
 
-        IF (v_other_subtasks_sum + p_new_budget_eur) >= v_parent_budget THEN
-            RAISE EXCEPTION 'Невалиден бюджет на подзадачата! Други подзадачи (€%) + нов бюджет (€%) = €%, което не е по-малко от бюджета на родителската задача (€%).',
+        IF (v_other_subtasks_sum + p_new_budget_eur) > v_parent_budget THEN
+            RAISE EXCEPTION 'Невалиден бюджет на подзадачата! Други подзадачи (€%) + нов бюджет (€%) = €%, което надвишава бюджета на родителската задача (€%).',
                 v_other_subtasks_sum, p_new_budget_eur, (v_other_subtasks_sum + p_new_budget_eur), v_parent_budget;
         END IF;
     END IF;
 
-    -- Ако самата задача има подзадачи: новият й бюджет трябва да е > сумата на подзадачите й
+    -- Ако самата задача има подзадачи: новият й бюджет трябва да е >= сумата на подзадачите й
     SELECT COUNT(st.id), COALESCE(SUM(st.budget_eur), 0.00)
       INTO v_own_subtasks_count, v_own_subtasks_sum
       FROM tasks st
      WHERE st.parent_task_id = p_task_id
        AND st.is_archived = FALSE;
 
-    IF v_own_subtasks_count > 0 AND p_new_budget_eur <= v_own_subtasks_sum THEN
-        RAISE EXCEPTION 'Новият бюджет (€%) на родителската задача трябва да е строго по-голям от сумата на подзадачите й (€%).',
+    IF v_own_subtasks_count > 0 AND p_new_budget_eur < v_own_subtasks_sum THEN
+        RAISE EXCEPTION 'Новият бюджет (€%) на родителската задача трябва да е по-голям или равен на сумата на подзадачите й (€%).',
             p_new_budget_eur, v_own_subtasks_sum;
     END IF;
 
@@ -464,11 +463,11 @@ BEGIN
          WHERE st.parent_task_id = p_parent_task_id
            AND st.is_archived = FALSE;
 
-        IF (v_subtasks_sum + v_budget) >= v_parent_budget THEN
+        IF (v_subtasks_sum + v_budget) > v_parent_budget THEN
             ROLLBACK;
             p_tx_status := 'ROLLBACK';
             p_status_message := FORMAT(
-                'ROLLBACK: Сумата от бюджетите на подзадачите (€%s) трябва да е по-малка от бюджета на родителската задача (€%s).',
+                'ROLLBACK: Сумата от бюджетите на подзадачите (€%s) трябва да е по-малка или равна на бюджета на родителската задача (€%s).',
                 v_subtasks_sum + v_budget, v_parent_budget
             );
             RETURN;
